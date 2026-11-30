@@ -586,8 +586,9 @@ var APP_VERSION = '1.54';
           if (typeof onFailure === 'function') onFailure(err);
           return;
         }
-        if (json.user && session) {
-          session.user = Object.assign({}, session.user, json.user);
+        if (session && (json.user || json.sessionToken)) {
+          if (json.user) session.user = Object.assign({}, session.user, json.user);
+          if (json.sessionToken) session.sessionToken = json.sessionToken;
           saveAuthSession(session);
         }
         if (typeof onSuccess === 'function') onSuccess(json.data);
