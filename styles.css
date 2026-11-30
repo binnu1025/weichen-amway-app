@@ -4492,3 +4492,132 @@
   .reminder-today-item.is-done .reminder-today-text { color: #8a8372; text-decoration: line-through; }
   /* 摘要裡的未完成區塊 */
   .reminder-result-block.unfinished .reminder-result-title span { color: #a4493e; }
+
+  /* ===============================
+   * 多螢幕與全面屏 PWA 適配（含 vivo X100 20:9 曲面屏、小手機、平板與桌機）
+   * =============================== */
+  html, body {
+    overflow-x: clip;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  .app-shell {
+    min-height: 100dvh;
+    padding-top: max(18px, calc(12px + env(safe-area-inset-top)));
+    padding-left: max(16px, env(safe-area-inset-left));
+    padding-right: max(16px, env(safe-area-inset-right));
+    padding-bottom: calc(116px + env(safe-area-inset-bottom));
+  }
+
+  .menu-panel {
+    padding-top: max(18px, calc(12px + env(safe-area-inset-top)));
+    padding-bottom: max(18px, env(safe-area-inset-bottom));
+  }
+
+  .record-editor {
+    padding-top: max(20px, calc(12px + env(safe-area-inset-top)));
+  }
+
+  .auth-gate {
+    padding: max(24px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
+  }
+
+  .bottom-nav {
+    padding-left: max(10px, env(safe-area-inset-left));
+    padding-right: max(10px, env(safe-area-inset-right));
+  }
+
+  /* 讓地圖與彈窗高度依實際螢幕高度自動伸縮：
+     小手機（667px）不會超出版面、vivo X100（933px 長螢幕）可顯示更寬敞的地圖 */
+  .map-box.map-box-large {
+    height: clamp(360px, calc(100dvh - 270px), 740px);
+    min-height: 360px;
+  }
+
+  .map-popup-shell {
+    max-height: min(380px, calc(100dvh - 320px));
+  }
+
+  .map-popup-body {
+    max-height: clamp(160px, calc(100dvh - 420px), 296px);
+  }
+
+  /* 小螢幕手機（<= 375px，例如 iPhone SE / 小尺寸 Android） */
+  @media (max-width: 375px) {
+    .app-shell {
+      padding-left: max(12px, env(safe-area-inset-left));
+      padding-right: max(12px, env(safe-area-inset-right));
+    }
+
+    .nav-item {
+      font-size: 11px;
+      padding-top: 9px;
+      padding-bottom: 9px;
+    }
+
+    .leaflet-popup-content {
+      width: min(286px, calc(100vw - 44px)) !important;
+    }
+  }
+
+  /* 中高螢幕手機（含 vivo X100 412–430px 寬、20:9 長螢幕） */
+  @media (min-width: 390px) and (max-width: 679px) {
+    .app-shell {
+      padding-left: max(18px, env(safe-area-inset-left));
+      padding-right: max(18px, env(safe-area-inset-right));
+    }
+
+    .leaflet-popup-content {
+      width: min(312px, calc(100vw - 56px)) !important;
+    }
+  }
+
+  /* 平板與小桌機（>= 680px） */
+  @media (min-width: 680px) {
+    .app-shell {
+      max-width: 740px;
+    }
+
+    .bottom-nav {
+      width: min(740px, 100%);
+    }
+
+    .batch-bar {
+      width: min(740px, calc(100% - 28px));
+    }
+  }
+
+  /* 寬螢幕桌機（>= 960px） */
+  @media (min-width: 960px) {
+    .app-shell {
+      max-width: 840px;
+    }
+
+    .bottom-nav {
+      width: min(840px, 100%);
+    }
+
+    .batch-bar {
+      width: min(840px, calc(100% - 28px));
+    }
+
+    .summary-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+
+  /* 手機橫向模式（高度偏矮時自動壓縮地圖與彈窗高度） */
+  @media (max-height: 520px) and (orientation: landscape) {
+    .map-box.map-box-large {
+      height: max(260px, calc(100dvh - 180px));
+      min-height: 260px;
+    }
+
+    .map-popup-shell {
+      max-height: 230px;
+    }
+
+    .map-popup-body {
+      max-height: 148px;
+    }
+  }
