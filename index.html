@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>緯宸安麗日記</title>
+    <meta name="application-name" content="緯宸安麗日記">
+    <meta name="apple-mobile-web-app-title" content="安麗日記">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="theme-color" content="#4E5D4C">
+    <link rel="manifest" href="./manifest.webmanifest">
+    <link rel="icon" type="image/png" sizes="64x64" href="./favicon.png">
+    <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
+    <link rel="stylesheet" href="./styles.css?v=1.54">
+    <script>
+      window.WEB_APP_CONFIG = {
+        apiUrl: 'https://script.google.com/macros/s/AKfycbwi8cGYlxp6Pcm8-4BB6zzSCJBM4STJ_cJF1ntk4HBXSzdM150V1IL5LmeAbMYSkS6uvw/exec',
+        googleClientId: '806333112280-hm6cdm0fmmhftn7bpnh86nkpkckv9bli.apps.googleusercontent.com'
+      };
+    </script>
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+  </head>
+  <body>
+    <div id="app">
+      <div class="loading-screen">
+        <section class="loading-card" role="status" aria-live="polite">
+          <div class="loading-title">緯宸安麗日記</div>
+          <div class="loading-text" id="initialLoadingText">正在啟動...</div>
+          <div class="loading-percent" id="initialLoadingPercent">0%</div>
+          <div class="loading-track">
+            <div class="loading-bar" id="initialLoadingBar"></div>
+          </div>
+        </section>
+      </div>
+    </div>
+    <script src="./app.js?v=1.54"></script>
+  </body>
+</html>
