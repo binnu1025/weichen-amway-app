@@ -3749,6 +3749,8 @@
     font-weight: 800;
     line-height: 1.5;
     text-align: left;
+    overflow-wrap: anywhere;
+    word-break: break-word;
   }
 
   .auth-footnote {
