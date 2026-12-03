@@ -1,4 +1,4 @@
-var APP_VERSION = '1.56';
+var APP_VERSION = '1.57';
 
   // 組織圖縮放範圍：下限要夠小，手機才塞得下整棵樹。
   // 展開／收合造成重建時，用它把捲動位置原封不動放回去。
@@ -8093,9 +8093,10 @@ var APP_VERSION = '1.56';
 
         '<section class="detail-title-card">' +
           '<div class="detail-name">設定</div>' +
-          '<div class="detail-subtitle">可自訂身分、個人分類、淨水器產品與關係類型</div>' +
+          '<div class="detail-subtitle">可自訂白名單、身分、個人分類、淨水器產品與關係類型</div>' +
         '</section>' +
 
+        renderWhitelistToolsCard() +
         renderSystemToolsCard() +
         renderSystemCleanupCard() +
         renderImportToolsCard() +
@@ -8109,6 +8110,186 @@ var APP_VERSION = '1.56';
 
         renderBottomNav('home') +
       '</main>';
+  }
+
+  function renderWhitelistToolsCard() {
+    var session = getAuthSession();
+    if (isExternalWebMode() && session && session.user && session.user.role === 'viewer') {
+      return '';
+    }
+
+    if (!state.whitelistLoaded && !state.whitelistLoading) {
+      loadWhitelistForSettings();
+    }
+
+    var list = state.whitelistItems || [];
+    var rowsHtml = !state.whitelistLoaded
+      ? '<div class="note-box">正在讀取白名單...</div>'
+      : (list.length
+          ? list.map(function(item) {
+              var isOwner = Boolean(item.isOwner);
+              var isViewer = item.role === '檢視者';
+              return '<div class="wl-row' + (item.enabled ? '' : ' is-disabled') + '">' +
+                '<div class="wl-info">' +
+                  '<div class="wl-email">' +
+                    '<strong>' + escapeHtml(item.email) + '</strong>' +
+                    (isOwner ? '<span class="wl-badge is-owner">擁有者</span>' : '') +
+                    '<span class="wl-badge' + (isViewer ? ' is-viewer' : ' is-admin') + '">' + escapeHtml(item.role || '管理員') + '</span>' +
+                    (!item.enabled ? '<span class="wl-badge is-off">已停用</span>' : '') +
+                  '</div>' +
+                  (item.name ? '<div class="wl-name">' + escapeHtml(item.name) + '</div>' : '') +
+                '</div>' +
+                (isOwner
+                  ? ''
+                  : '<div class="wl-actions">' +
+                      '<button type="button" class="wl-btn" onclick="toggleWhitelistRole(\'' + escapeJs(item.email) + '\')">' + (isViewer ? '改管理員' : '改檢視者') + '</button>' +
+                      '<button type="button" class="wl-btn" onclick="toggleWhitelistEnabled(\'' + escapeJs(item.email) + '\')">' + (item.enabled ? '停用' : '啟用') + '</button>' +
+                      '<button type="button" class="wl-btn is-danger" onclick="removeWhitelistEmail(\'' + escapeJs(item.email) + '\')">刪除</button>' +
+                    '</div>') +
+              '</div>';
+            }).join('')
+          : '<div class="note-box">尚無白名單資料。</div>');
+
+    return '' +
+      '<section class="settings-card settings-group">' +
+        '<div class="info-title">登入白名單管理</div>' +
+        '<div class="note-box">直接在這裡新增或停用允許登入的 Google 帳號；停用後對方立刻被踢出。</div>' +
+        '<div id="whitelistListBox" class="wl-list">' + rowsHtml + '</div>' +
+        '<div class="wl-add-form">' +
+          '<div class="field compact-field"><label>Google Email</label><input id="wlNewEmail" type="email" placeholder="example@gmail.com"></div>' +
+          '<div class="wl-add-grid">' +
+            '<div class="field compact-field"><label>姓名備註</label><input id="wlNewName" type="text" placeholder="例如：小幫手"></div>' +
+            '<div class="field compact-field"><label>權限</label><select id="wlNewRole"><option value="管理員">管理員（可看可改）</option><option value="檢視者">檢視者（只能看）</option></select></div>' +
+          '</div>' +
+          '<button id="wlAddBtn" type="button" class="btn primary full" onclick="addWhitelistEmail()">＋ 新增白名單帳號</button>' +
+        '</div>' +
+      '</section>';
+  }
+
+  function loadWhitelistForSettings() {
+    state.whitelistLoading = true;
+    serverRun(false)
+      .withSuccessHandler(function(result) {
+        state.whitelistLoading = false;
+        state.whitelistLoaded = true;
+        state.whitelistItems = (result && result.items) || [];
+        if (document.getElementById('whitelistListBox')) renderSettingsPageWithData();
+      })
+      .withFailureHandler(function() {
+        state.whitelistLoading = false;
+      })
+      .getWhitelistForWeb();
+  }
+
+  function addWhitelistEmail() {
+    var emailEl = document.getElementById('wlNewEmail');
+    var nameEl = document.getElementById('wlNewName');
+    var roleEl = document.getElementById('wlNewRole');
+    var btn = document.getElementById('wlAddBtn');
+    var email = String((emailEl && emailEl.value) || '').trim();
+    if (!email || email.indexOf('@') < 1) {
+      showAlert('請填寫正確的 Google Email。');
+      return;
+    }
+
+    setButtonBusy(btn, true, '新增中...');
+    serverRun()
+      .withSuccessHandler(function(result) {
+        state.whitelistLoaded = true;
+        state.whitelistItems = (result && result.items) || [];
+        showToast((result && result.message) || '已新增白名單');
+        renderSettingsPageWithData();
+      })
+      .withFailureHandler(function(err) {
+        setButtonBusy(btn, false);
+        handleActionError(err);
+      })
+      .saveWhitelistItemForWeb({
+        email: email,
+        name: String((nameEl && nameEl.value) || '').trim(),
+        role: (roleEl && roleEl.value) || '管理員',
+        enabled: true
+      });
+  }
+
+  function toggleWhitelistRole(email) {
+    var target = (state.whitelistItems || []).find(function(i) { return i.email === email; });
+    if (!target) return;
+    var nextRole = target.role === '檢視者' ? '管理員' : '檢視者';
+    showToast('更新權限中...');
+    serverRun()
+      .withSuccessHandler(function(result) {
+        state.whitelistItems = (result && result.items) || [];
+        showToast('已改為「' + nextRole + '」');
+        renderSettingsPageWithData();
+      })
+      .withFailureHandler(handleActionError)
+      .saveWhitelistItemForWeb({ email: target.email, name: target.name, role: nextRole, enabled: target.enabled });
+  }
+
+  function toggleWhitelistEnabled(email) {
+    var target = (state.whitelistItems || []).find(function(i) { return i.email === email; });
+    if (!target) return;
+    var nextEnabled = !target.enabled;
+    showToast(nextEnabled ? '啟用中...' : '停用中...');
+    serverRun()
+      .withSuccessHandler(function(result) {
+        state.whitelistItems = (result && result.items) || [];
+        showToast(nextEnabled ? '已重新啟用' : '已停用，對方下次操作將自動登出');
+        renderSettingsPageWithData();
+      })
+      .withFailureHandler(handleActionError)
+      .saveWhitelistItemForWeb({ email: target.email, name: target.name, role: target.role, enabled: nextEnabled });
+  }
+
+  function removeWhitelistEmail(email) {
+    showConfirm('確定要將「' + email + '」從白名單移除嗎？移除後將無法再登入。', function() {
+      serverRun('移除中...')
+        .withSuccessHandler(function(result) {
+          state.whitelistItems = (result && result.items) || [];
+          showToast((result && result.message) || '已移除');
+          renderSettingsPageWithData();
+        })
+        .withFailureHandler(handleActionError)
+        .deleteWhitelistItemForWeb(email);
+    }, { confirmText: '確定移除' });
+  }
+
+  function copyLongSyncBookmarklet() {
+    var code = "javascript:(function(){var s=document.createElement('script');s.src='https://binnu1025.github.io/weichen-amway-app/sync-long.js?t='+Date.now();document.body.appendChild(s);})();";
+    copyTextToClipboard(code, '已複製書籤網址！請在 Chrome 新增書籤，把網址貼上並命名「同步長客」。');
+  }
+
+  function copyLongSyncToken() {
+    var session = getAuthSession();
+    if (!session || !session.sessionToken) {
+      showAlert('請先由正式網頁（GitHub Pages）登入後再複製同步金鑰。');
+      return;
+    }
+    copyTextToClipboard(session.sessionToken, '已複製個人同步金鑰！第一次點「同步長客」書籤時貼上即可（只需貼一次）。');
+  }
+
+  function copyTextToClipboard(text, okMessage) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function() {
+        showToast(okMessage || '已複製');
+      }).catch(function() {
+        fallbackCopyText(text, okMessage);
+      });
+      return;
+    }
+    fallbackCopyText(text, okMessage);
+  }
+
+  function fallbackCopyText(text, okMessage) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); showToast(okMessage || '已複製'); } catch (e) { showAlert('請手動複製：\n' + text); }
+    document.body.removeChild(ta);
   }
 
   function renderSystemToolsCard() {
@@ -8278,6 +8459,8 @@ var APP_VERSION = '1.56';
         '<div class="card-actions">' +
           '<button id="prepareLongTableBtn" class="btn secondary full" onclick="prepareLongCustomerSheetsFromSettings()">建立 / 檢查長客資料表</button>' +
           '<button id="resetLongBaseBtn" class="btn secondary full" onclick="resetLongPeriodBaseMonth()">期數基準設為本月</button>' +
+          '<button type="button" class="btn primary full" onclick="copyLongSyncBookmarklet()">複製手機「同步長客」書籤網址</button>' +
+          '<button type="button" class="btn secondary full" onclick="copyLongSyncToken()">複製個人同步金鑰（首次設定用）</button>' +
         '</div>' +
       '</section>';
   }

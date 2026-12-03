@@ -4935,6 +4935,25 @@
     }
   }
 
+  .wl-list { display: flex; flex-direction: column; gap: 9px; margin: 12px 0 14px; }
+  .wl-row { padding: 11px 12px; border-radius: 14px; background: #F8F4EE; border: 1px solid #EAE1D6; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .wl-row.is-disabled { opacity: 0.65; background: #F4F1EC; }
+  .wl-info { min-width: 0; flex: 1 1 200px; }
+  .wl-email { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .wl-email strong { font-size: 13.5px; font-weight: 900; color: #2E3A2F; overflow-wrap: anywhere; }
+  .wl-name { margin-top: 3px; font-size: 12px; font-weight: 700; color: #788076; }
+  .wl-badge { font-size: 11px; font-weight: 800; padding: 2px 7px; border-radius: 999px; }
+  .wl-badge.is-owner { background: #F6E3B7; color: #8A5D12; }
+  .wl-badge.is-admin { background: #E4EFE2; color: #355635; }
+  .wl-badge.is-viewer { background: #E3EEF4; color: #2E5B72; }
+  .wl-badge.is-off { background: #F5E2DD; color: #9A3F2F; }
+  .wl-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  .wl-btn { border: none; border-radius: 999px; background: #EAE1D6; color: #3D4C3E; padding: 6px 10px; font-size: 12px; font-weight: 800; cursor: pointer; }
+  .wl-btn.is-danger { background: #FAE8E4; color: #9E4131; }
+  .wl-add-form { padding-top: 12px; border-top: 1px dashed #DFD6CA; display: flex; flex-direction: column; gap: 10px; }
+  .wl-add-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  @media (max-width: 440px) { .wl-add-grid { grid-template-columns: 1fr; } }
+
   /* 摘要裡的未完成區塊 */
   .reminder-result-block.unfinished .reminder-result-title span { color: #a4493e; }
 
