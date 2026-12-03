@@ -1,4 +1,4 @@
-var APP_VERSION = '1.55';
+var APP_VERSION = '1.56';
 
   // 組織圖縮放範圍：下限要夠小，手機才塞得下整棵樹。
   // 展開／收合造成重建時，用它把捲動位置原封不動放回去。
@@ -7408,10 +7408,12 @@ var APP_VERSION = '1.55';
 
   function renderLongTabs() {
     var potentialCount = ((state.longDashboard || {}).potentials || []).length;
+    var historyCount = ((state.longDashboard || {}).historyMonths || []).length;
     var tabs = [
       { key: 'daily', label: '當日明細' },
       { key: 'customer', label: '客戶' },
       { key: 'potential', label: potentialCount ? '潛力名單 ' + potentialCount : '潛力名單' },
+      { key: 'timeline', label: historyCount ? '月份時間軸' : '月份時間軸' },
       { key: 'sponsor', label: '推薦人' },
       { key: 'product', label: '產品' },
       { key: 'category', label: '類別' },
@@ -7577,6 +7579,10 @@ var APP_VERSION = '1.55';
 
     if (state.longTab === 'potential') {
       return renderLongPotentialCard();
+    }
+
+    if (state.longTab === 'timeline') {
+      return renderLongTimelineCard();
     }
 
     if (state.longTab === 'sponsor') {
@@ -7816,6 +7822,99 @@ var APP_VERSION = '1.55';
         (tags ? '<div class="long-potential-tags">' + tags + '</div>' : '') +
       '</article>';
     }).join('');
+  }
+
+  function setLongTimelineFilter(mode) {
+    state.longTimelineFilter = mode || 'all';
+    var box = document.getElementById('longAnalysisContent');
+    if (box) box.innerHTML = renderLongTimelineCard();
+  }
+
+  function renderLongTimelineGroup(title, kind, people) {
+    if (!people || !people.length) return '';
+    return '<div class="lt-group is-' + kind + '">' +
+      '<div class="lt-group-head">' + escapeHtml(title) + '（' + people.length + ' 人）</div>' +
+      '<div class="lt-people">' +
+        people.map(function(person) {
+          var items = person.items || [];
+          return '<div class="lt-person">' +
+            '<div class="lt-person-top">' +
+              '<strong>' + escapeHtml(person.name) + '</strong>' +
+              (person.sponsorName ? '<span class="lt-person-sponsor">上線：' + escapeHtml(person.sponsorName) + '</span>' : '') +
+              '<span class="lt-person-count">' + (kind === 'add' ? '+' : '-') + items.length + ' 筆</span>' +
+            '</div>' +
+            '<div class="lt-products">' +
+              items.map(function(it) {
+                return '<span class="lt-product-chip">' + escapeHtml(it.productName || '長客項目') + '</span>';
+              }).join('') +
+            '</div>' +
+          '</div>';
+        }).join('') +
+      '</div>' +
+    '</div>';
+  }
+
+  function renderLongTimelineCard() {
+    var months = (state.longDashboard || {}).historyMonths || [];
+    var filter = state.longTimelineFilter || 'all';
+
+    var filterBar = '<div class="lt-filter-row">' +
+      '<button type="button" class="chip' + (filter === 'all' ? ' active' : '') + '" onclick="setLongTimelineFilter(\'all\')">全部變動</button>' +
+      '<button type="button" class="chip' + (filter === 'add' ? ' active' : '') + '" onclick="setLongTimelineFilter(\'add\')">＋ 只看新增</button>' +
+      '<button type="button" class="chip' + (filter === 'remove' ? ' active' : '') + '" onclick="setLongTimelineFilter(\'remove\')">－ 只看減少</button>' +
+    '</div>';
+
+    if (!months.length) {
+      return '<section class="settings-card long-list-card">' +
+        '<div class="info-title">長客月份時間軸</div>' +
+        '<div class="note-box">目前尚無月份變動紀錄，每次更新最新長客資料時會自動記錄該月多了誰、少了誰。</div>' +
+      '</section>';
+    }
+
+    var timelineHtml = months.map(function(m, index) {
+      var side = index % 2 === 0 ? 'right' : 'left';
+      var showAdd = filter !== 'remove';
+      var showRemove = filter !== 'add';
+      var netText = m.netChange > 0 ? '淨 +' + m.netChange : (m.netChange < 0 ? '淨 ' + m.netChange : '持平');
+      var netClass = m.netChange > 0 ? 'is-up' : (m.netChange < 0 ? 'is-down' : 'is-flat');
+
+      var bodyHtml = (showAdd ? renderLongTimelineGroup('＋ 本月新增', 'add', m.addedPeople) : '') +
+        (showRemove ? renderLongTimelineGroup('－ 本月減少', 'remove', m.removedPeople) : '');
+
+      if (!bodyHtml) {
+        bodyHtml = '<div class="lt-empty-note">這個月沒有此類別的變動。</div>';
+      }
+
+      return '<div class="lt-row is-' + side + '">' +
+        '<div class="lt-spine-col">' +
+          '<div class="lt-node">' +
+            '<span class="lt-node-month">' + escapeHtml(m.monthLabel || m.month) + '</span>' +
+            '<span class="lt-node-year">' + escapeHtml(m.yearLabel || '') + '</span>' +
+          '</div>' +
+        '</div>' +
+        '<div class="lt-branch">' +
+          '<div class="lt-stem" aria-hidden="true"></div>' +
+          '<article class="lt-card">' +
+            '<div class="lt-card-head">' +
+              '<div class="lt-card-badges">' +
+                '<span class="lt-pill is-add">＋ 新增 ' + m.addedCount + ' 筆</span>' +
+                '<span class="lt-pill is-remove">－ 減少 ' + m.removedCount + ' 筆</span>' +
+                '<span class="lt-pill ' + netClass + '">' + netText + '</span>' +
+              '</div>' +
+              (m.recordedAt ? '<div class="lt-recorded-at">更新日：' + escapeHtml(m.recordedAt) + '</div>' : '') +
+            '</div>' +
+            bodyHtml +
+          '</article>' +
+        '</div>' +
+      '</div>';
+    }).join('');
+
+    return '<section class="settings-card long-list-card lt-section">' +
+      '<div class="info-title">長客月份時間軸</div>' +
+      '<div class="note-box">依月份記錄每次同步時「多了誰、少了誰」，方便追蹤團隊長客留存與成長趨勢。</div>' +
+      filterBar +
+      '<div class="lt-track">' + timelineHtml + '</div>' +
+    '</section>';
   }
 
   function renderLongPotentialCard() {
