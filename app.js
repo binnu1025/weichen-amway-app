@@ -1,4 +1,4 @@
-var APP_VERSION = '1.54';
+var APP_VERSION = '1.55';
 
   // 組織圖縮放範圍：下限要夠小，手機才塞得下整棵樹。
   // 展開／收合造成重建時，用它把捲動位置原封不動放回去。
@@ -7339,9 +7339,12 @@ var APP_VERSION = '1.54';
             '<div>' +
               '<div class="long-kicker">LONG CUSTOMER PLAN</div>' +
               '<div class="long-title">長客計畫儀表板</div>' +
-              '<div class="long-subtitle">訂購紀錄只填 6 欄，價格由產品價格表即時計算</div>' +
+              '<div class="long-subtitle">' +
+                (dashboard.lastSyncedAt ? '最後同步：' + escapeHtml(dashboard.lastSyncedAt) + '｜' : '') +
+                '每人扣款日、金額與潛力名單即時統計' +
+              '</div>' +
             '</div>' +
-            '<button id="longRefreshBtn" class="icon-btn" title="重新讀取" onclick="refreshLongCustomerDashboard()">↻</button>' +
+            '<button id="longRefreshBtn" class="btn secondary long-refresh-btn" title="更新最新長客狀態" onclick="refreshLongCustomerDashboard()">↻ 更新狀態</button>' +
           '</div>' +
 
           '<div class="long-filter-grid">' +
@@ -7404,9 +7407,11 @@ var APP_VERSION = '1.54';
   }
 
   function renderLongTabs() {
+    var potentialCount = ((state.longDashboard || {}).potentials || []).length;
     var tabs = [
       { key: 'daily', label: '當日明細' },
       { key: 'customer', label: '客戶' },
+      { key: 'potential', label: potentialCount ? '潛力名單 ' + potentialCount : '潛力名單' },
       { key: 'sponsor', label: '推薦人' },
       { key: 'product', label: '產品' },
       { key: 'category', label: '類別' },
@@ -7471,6 +7476,8 @@ var APP_VERSION = '1.54';
 
   function setLongTab(tab) {
     state.longTab = tab || 'daily';
+    var tabWrap = document.querySelector('.long-tabs');
+    if (tabWrap) tabWrap.outerHTML = renderLongTabs();
     updateLongCustomerView();
   }
 
@@ -7540,16 +7547,23 @@ var APP_VERSION = '1.54';
   }
 
   function renderLongSummary(stats) {
+    var potentials = (state.longDashboard || {}).potentials || [];
+    var topCount = potentials.filter(function(item) { return item.isTopPotential; }).length;
+    var fourthCard = stats.anomalies.length
+      ? renderLongSummaryCard('異常資料', String(stats.anomalies.length), '需要檢查', 'anomaly')
+      : renderLongSummaryCard('潛力名單', String(potentials.length), topCount ? '⭐ ' + topCount + ' 筆高潛力' : '可開發對象', 'potential');
+
     return '' +
-      renderLongSummaryCard('當日業績', formatCurrency(stats.dailySales), stats.dailyItemCount + ' 筆扣款') +
-      renderLongSummaryCard('本月累計', formatCurrency(stats.cumulativeSales), '累計 ' + stats.cumulativeItemCount + ' 筆') +
-      renderLongSummaryCard('本月總業績', formatCurrency(stats.monthlySales), '本月 ' + stats.monthlyItemCount + ' 筆') +
-      renderLongSummaryCard('異常資料', String(stats.anomalies.length), '需要檢查');
+      renderLongSummaryCard('當日業績', formatCurrency(stats.dailySales), stats.dailyItemCount + ' 筆扣款', 'daily') +
+      renderLongSummaryCard('本月累計', formatCurrency(stats.cumulativeSales), '累計 ' + stats.cumulativeItemCount + ' 筆', 'customer') +
+      renderLongSummaryCard('本月總業績', formatCurrency(stats.monthlySales), '本月 ' + stats.monthlyItemCount + ' 筆', 'customer') +
+      fourthCard;
   }
 
-  function renderLongSummaryCard(label, number, subtext) {
+  function renderLongSummaryCard(label, number, subtext, targetTab) {
     return '' +
-      '<div class="summary-card long-summary-card">' +
+      '<div class="summary-card long-summary-card' + (targetTab ? ' is-clickable' : '') + '"' +
+        (targetTab ? ' onclick="setLongTab(\'' + targetTab + '\')"' : '') + '>' +
         '<div class="summary-number">' + escapeHtml(number) + '</div>' +
         '<div class="summary-label">' + escapeHtml(label) + '</div>' +
         '<div class="long-card-subtext">' + escapeHtml(subtext || '') + '</div>' +
@@ -7559,6 +7573,10 @@ var APP_VERSION = '1.54';
   function renderLongAnalysis(stats) {
     if (state.longTab === 'customer') {
       return renderLongCustomerCard(stats);
+    }
+
+    if (state.longTab === 'potential') {
+      return renderLongPotentialCard();
     }
 
     if (state.longTab === 'sponsor') {
@@ -7738,6 +7756,85 @@ var APP_VERSION = '1.54';
         '</button>' +
         (open ? renderLongDetailRows(person.records) : '');
     }).join('');
+  }
+
+  function handleLongPotentialSearch(value) {
+    state.longPotentialQuery = value || '';
+    var box = document.getElementById('longPotentialListBox');
+    if (box) box.innerHTML = renderLongPotentialRows();
+  }
+
+  function toggleLongPotentialTopOnly() {
+    state.longPotentialTopOnly = !state.longPotentialTopOnly;
+    var box = document.getElementById('longAnalysisContent');
+    if (box) box.innerHTML = renderLongPotentialCard();
+  }
+
+  function renderLongPotentialRows() {
+    var list = ((state.longDashboard || {}).potentials || []).slice();
+    var query = normalizeText(state.longPotentialQuery);
+    var topOnly = Boolean(state.longPotentialTopOnly);
+
+    if (topOnly) {
+      list = list.filter(function(item) { return item.isTopPotential; });
+    }
+
+    if (query) {
+      list = list.filter(function(item) {
+        var target = [item.name, item.sponsorName, item.productName, item.amwayId, (item.tags || []).join(' ')].map(normalizeText).join(' ');
+        return target.indexOf(query) !== -1;
+      });
+    }
+
+    if (!list.length) {
+      return '<div class="note-box">' + (query || topOnly ? '沒有符合篩選條件的潛力對象。' : '目前尚無潛力名單資料。') + '</div>';
+    }
+
+    // 三項條件全達標的高潛力對象排最前面
+    list.sort(function(a, b) {
+      if (Boolean(b.isTopPotential) !== Boolean(a.isTopPotential)) return b.isTopPotential ? 1 : -1;
+      return Number(a.level || 99) - Number(b.level || 99);
+    });
+
+    return list.map(function(item) {
+      var tags = (item.tags || []).map(function(tag) {
+        return '<span class="long-potential-tag">' + escapeHtml(tag) + '</span>';
+      }).join('');
+      var telHref = item.phone ? 'tel:' + String(item.phone).replace(/[^0-9+]/g, '') : '';
+
+      return '<article class="long-potential-item' + (item.isTopPotential ? ' is-top' : '') + '">' +
+        '<div class="long-potential-head">' +
+          '<div class="long-potential-name-wrap">' +
+            '<strong>' + (item.isTopPotential ? '⭐ ' : '') + escapeHtml(item.name || '未命名') + '</strong>' +
+            (item.amwayId ? '<span class="long-potential-id">' + escapeHtml(item.amwayId) + '</span>' : '') +
+            (item.isTopPotential ? '<span class="long-potential-star">三項全達標</span>' : '') +
+          '</div>' +
+          (telHref ? '<a class="long-potential-call" href="' + escapeHtml(telHref) + '">📞 ' + escapeHtml(item.phone) + '</a>' : '') +
+        '</div>' +
+        '<div class="long-potential-meta">推薦人：' + escapeHtml(item.sponsorName || '未填') + (item.level ? ' · 第 ' + escapeHtml(item.level) + ' 層' : '') + '</div>' +
+        '<div class="long-potential-product">潛力產品：<strong>' + escapeHtml(item.productName || '未填') + '</strong></div>' +
+        (tags ? '<div class="long-potential-tags">' + tags + '</div>' : '') +
+      '</article>';
+    }).join('');
+  }
+
+  function renderLongPotentialCard() {
+    var list = (state.longDashboard || {}).potentials || [];
+    var topCount = list.filter(function(item) { return item.isTopPotential; }).length;
+    var peopleMap = {};
+    list.forEach(function(item) { if (item.name) peopleMap[item.name] = true; });
+    var peopleCount = Object.keys(peopleMap).length;
+
+    return '' +
+      '<section class="settings-card long-list-card">' +
+        '<div class="long-potential-title-row">' +
+          '<div class="info-title">長客潛力名單</div>' +
+          '<button type="button" class="chip' + (state.longPotentialTopOnly ? ' active' : '') + '" onclick="toggleLongPotentialTopOnly()">⭐ 只看三項全達標 (' + topCount + ')</button>' +
+        '</div>' +
+        '<div class="note-box">目前共 ' + peopleCount + ' 位夥伴、' + list.length + ' 筆潛力產品（⭐ ' + topCount + ' 筆三項購買條件全達標，最適合優先邀請加入長客）。</div>' +
+        '<input class="search-input" type="search" value="' + escapeHtml(state.longPotentialQuery || '') + '" placeholder="搜尋對象姓名、推薦人、潛力產品…" oninput="handleLongPotentialSearch(this.value)">' +
+        '<div id="longPotentialListBox" class="long-potential-list">' + renderLongPotentialRows() + '</div>' +
+      '</section>';
   }
 
   function renderLongCustomerCard(stats) {

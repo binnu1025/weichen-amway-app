@@ -4492,6 +4492,136 @@
   }
   .reminder-radio:has(input:focus-visible) { outline: 2px solid #8a9a7c; outline-offset: 1px; }
   .reminder-today-item.is-done .reminder-today-text { color: #8a8372; text-decoration: line-through; }
+  .long-refresh-btn {
+    flex-shrink: 0;
+    padding: 8px 13px;
+    font-size: 13px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+
+  .long-summary-card.is-clickable {
+    cursor: pointer;
+  }
+
+  .long-potential-title-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 8px;
+  }
+
+  .long-potential-title-row .info-title {
+    margin: 0;
+  }
+
+  .long-potential-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 12px;
+  }
+
+  .long-potential-item {
+    padding: 13px 14px;
+    border-radius: 16px;
+    background: #F8F4EE;
+    border: 1px solid #EAE1D6;
+  }
+
+  .long-potential-item.is-top {
+    background: linear-gradient(135deg, #FFFDF8, #FBF3E2);
+    border-color: #E2C68C;
+  }
+
+  .long-potential-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .long-potential-name-wrap {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .long-potential-name-wrap strong {
+    font-size: 16px;
+    font-weight: 900;
+    color: #2E3A2F;
+  }
+
+  .long-potential-id {
+    font-size: 11.5px;
+    font-weight: 800;
+    color: #6B7468;
+    background: #ECE5DB;
+    padding: 1px 7px;
+    border-radius: 999px;
+  }
+
+  .long-potential-star {
+    font-size: 11px;
+    font-weight: 900;
+    color: #8A5D12;
+    background: #F6E3B7;
+    padding: 2px 8px;
+    border-radius: 999px;
+  }
+
+  .long-potential-call {
+    font-size: 12.5px;
+    font-weight: 800;
+    color: var(--deep-green);
+    background: #E8EFE6;
+    padding: 4px 10px;
+    border-radius: 999px;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .long-potential-meta {
+    margin-top: 4px;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #777E74;
+  }
+
+  .long-potential-product {
+    margin-top: 6px;
+    font-size: 13.5px;
+    font-weight: 700;
+    color: #3D4A3D;
+  }
+
+  .long-potential-product strong {
+    color: var(--deep-green);
+    font-weight: 900;
+  }
+
+  .long-potential-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+  }
+
+  .long-potential-tag {
+    font-size: 11.5px;
+    font-weight: 800;
+    color: #5D695B;
+    background: #FFFFFF;
+    border: 1px solid #E4DCD0;
+    padding: 3px 8px;
+    border-radius: 999px;
+  }
+
   /* 摘要裡的未完成區塊 */
   .reminder-result-block.unfinished .reminder-result-title span { color: #a4493e; }
 
