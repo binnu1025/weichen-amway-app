@@ -1,4 +1,4 @@
-var APP_VERSION = '1.57';
+var APP_VERSION = '1.58';
 
   // 組織圖縮放範圍：下限要夠小，手機才塞得下整棵樹。
   // 展開／收合造成重建時，用它把捲動位置原封不動放回去。
@@ -32,6 +32,7 @@ var APP_VERSION = '1.57';
     },
     query: '',
     filter: '全部',
+    identityFilter: '全部',
     waterFilter: '全部',
     mapMode: '整合',
     mapSearchQuery: '',
@@ -102,7 +103,7 @@ var APP_VERSION = '1.57';
   var viewRestoreToken = 0;
   var restoringScroll = false;
   var skipEditorHistoryPop = false;
-  var viewStateKeys = ['query','filter','personSort','personListLimit','waterFilter','mapMode','mapSearchQuery','personDetailTab','handbookTab','handbookTimelineQuery','longMonth','longDay','longTab','longCustomerFilter'];
+  var viewStateKeys = ['query','filter','identityFilter','personSort','personListLimit','waterFilter','mapMode','mapSearchQuery','personDetailTab','handbookTab','handbookTimelineQuery','longMonth','longDay','longTab','longCustomerFilter'];
 
   function viewKey(entry) { return entry.name + ':' + JSON.stringify(entry.args || []); }
   function rememberView() {
@@ -1251,8 +1252,8 @@ var APP_VERSION = '1.57';
         '</section>' +
 
         '<section>' +
-          '<div class="list-head">' +
-            '<div class="section-title">人員名單</div>' +
+          '<div id="personListHead" class="list-head">' +
+            '<div class="section-title">人員名單<span id="personListCount" class="section-count">（' + getFilteredPeople().length + ' 位）</span></div>' +
             '<div class="list-head-tools">' +
               renderBatchToggleButton() +
               renderPersonSortSelect() +
@@ -2079,6 +2080,8 @@ var APP_VERSION = '1.57';
   function refreshPersonList() {
     var personList = document.getElementById('personList');
     if (personList) personList.innerHTML = renderPersonListContent();
+    var countEl = document.getElementById('personListCount');
+    if (countEl) countEl.textContent = '（' + getFilteredPeople().length + ' 位）';
   }
 
   // 打字時每按一鍵就重畫整份名單會很頓，停下來才篩選。
@@ -2105,25 +2108,46 @@ var APP_VERSION = '1.57';
       escapeHtml(value.slice(index + query.length));
   }
 
+  function setIdentityFilter(identity, scrollToList) {
+    var target = identity || '全部';
+    if (target !== '全部' && state.identityFilter === target) {
+      state.identityFilter = '全部';
+    } else {
+      state.identityFilter = target;
+    }
+    state.personListLimit = PERSON_PAGE_SIZE;
+    var summary = document.querySelector('.summary-grid');
+    if (summary) summary.outerHTML = renderSummary(getSummary());
+    refreshPersonList();
+    if (state.batchMode && typeof refreshBatchBar === 'function') refreshBatchBar();
+    if (scrollToList) {
+      var head = document.getElementById('personListHead');
+      if (head && typeof head.scrollIntoView === 'function') {
+        head.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }
+  }
+
   function renderSummary(summary) {
+    var activeId = state.identityFilter || '全部';
     return '' +
       '<div class="summary-grid">' +
-        '<div class="summary-card">' +
+        '<button type="button" class="summary-card is-action' + (activeId === '全部' ? ' is-selected' : '') + '" onclick="setIdentityFilter(\'全部\', true)">' +
           '<div class="summary-number">' + summary.total + '</div>' +
           '<div class="summary-label">全部人員</div>' +
-        '</div>' +
-        '<div class="summary-card">' +
+        '</button>' +
+        '<button type="button" class="summary-card is-action' + (activeId === '直銷商' ? ' is-selected' : '') + '" onclick="setIdentityFilter(\'直銷商\', true)">' +
           '<div class="summary-number">' + summary.distributor + '</div>' +
           '<div class="summary-label">直銷商</div>' +
-        '</div>' +
-        '<div class="summary-card">' +
+        '</button>' +
+        '<button type="button" class="summary-card is-action' + (activeId === '未加入' ? ' is-selected' : '') + '" onclick="setIdentityFilter(\'未加入\', true)">' +
           '<div class="summary-number">' + summary.unjoined + '</div>' +
           '<div class="summary-label">未加入</div>' +
-        '</div>' +
-        '<div class="summary-card">' +
+        '</button>' +
+        '<button type="button" class="summary-card is-action is-link" onclick="renderWaterPage()">' +
           '<div class="summary-number">' + summary.water + '</div>' +
-          '<div class="summary-label">淨水器紀錄</div>' +
-        '</div>' +
+          '<div class="summary-label">淨水器紀錄 ›</div>' +
+        '</button>' +
       '</div>';
   }
 
@@ -6493,28 +6517,39 @@ var APP_VERSION = '1.57';
     return text.replace(/\.[A-Za-z0-9]{2,6}$/, '') + extension;
   }
 
+  function getMapModeCounts() {
+    var allPeopleLocated = state.people.filter(function(p) { return p.address && p.latitude && p.longitude; });
+    var downlineLocated = allPeopleLocated.filter(isJoinedPerson);
+    var watersLocated = state.waters.filter(function(w) { return w.address && w.latitude && w.longitude; });
+    var ownerLocatedMap = {};
+    allPeopleLocated.forEach(function(p) { ownerLocatedMap[p.personId] = true; });
+    var standaloneWaters = watersLocated.filter(function(w) { return !w.ownerId || !ownerLocatedMap[w.ownerId]; });
+    return {
+      '整合': allPeopleLocated.length + standaloneWaters.length,
+      '下線': downlineLocated.length,
+      '淨水器': watersLocated.length
+    };
+  }
+
   function renderMapPage() {
     recordView('renderMapPage', []);
     var modes = ['整合', '下線', '淨水器'];
+    var counts = getMapModeCounts();
 
     document.getElementById('app').innerHTML =
       '<main class="app-shell map-page-shell">' +
         renderTopBar('經營地圖') +
 
-        '<section class="map-compact-header">' +
-          '<div>' +
-            '<div class="map-page-title">經營地圖</div>' +
-            '<div class="map-page-subtitle">用地圖查看人員、下線與淨水器分布</div>' +
-          '</div>' +
-          '<button id="refreshLocationBtn" class="map-refresh-btn" onclick="refreshLocationsFromMap()">↻ 定位</button>' +
-        '</section>' +
-
-        '<div class="map-mode-row">' +
+        '<div class="map-mode-row map-mode-bar">' +
           '<div class="chips map-mode-chips">' +
             modes.map(function(mode) {
-              return '<button class="chip ' + (state.mapMode === mode ? 'active' : '') + '" onclick="setMapMode(\'' + escapeJs(mode) + '\')">' + escapeHtml(mode) + '</button>';
+              var n = counts[mode] || 0;
+              return '<button class="chip ' + (state.mapMode === mode ? 'active' : '') + '" onclick="setMapMode(\'' + escapeJs(mode) + '\')">' +
+                escapeHtml(mode) + '<span class="chip-count">' + n + '</span>' +
+              '</button>';
             }).join('') +
           '</div>' +
+          '<button id="refreshLocationBtn" class="map-refresh-btn" onclick="refreshLocationsFromMap()">↻ 定位</button>' +
         '</div>' +
 
         '<section class="map-search-card">' +
@@ -6524,8 +6559,11 @@ var APP_VERSION = '1.57';
 
         renderMapMissingCard() +
 
-        '<div id="leafletMapSlot" class="map-box map-box-large">' +
-          '<div class="empty-card">地圖載入中...</div>' +
+        '<div class="map-stage-wrap">' +
+          '<div id="leafletMapSlot" class="map-box map-box-large">' +
+            '<div class="empty-card">地圖載入中...</div>' +
+          '</div>' +
+          '<button type="button" class="map-fit-btn" title="回到全台總覽" aria-label="回到全台總覽" onclick="fitMapToAllBounds()">⌖ 全覽</button>' +
         '</div>' +
 
         renderBottomNav('map') +
@@ -6732,7 +6770,17 @@ var APP_VERSION = '1.57';
   var mapHostEl = null;
   var mapMarkerLayer = null;
   var mapDrawItems = [];
+  var mapLastBounds = [];
   var mapZoomBound = false;
+
+  function fitMapToAllBounds() {
+    if (!state.leafletMap) return;
+    if (mapLastBounds && mapLastBounds.length) {
+      state.leafletMap.fitBounds(mapLastBounds, { padding: [30, 30], maxZoom: 13 });
+    } else {
+      state.leafletMap.setView([23.7, 121.0], 7);
+    }
+  }
 
   function initLeafletMap() {
     var slot = document.getElementById('leafletMapSlot');
@@ -6812,6 +6860,7 @@ var APP_VERSION = '1.57';
       bounds.push([lat, lng]);
     });
 
+    mapLastBounds = bounds;
     if (bounds.length) {
       state.leafletMap.fitBounds(bounds, {
         padding: [30, 30],
@@ -9080,6 +9129,7 @@ var APP_VERSION = '1.57';
     return state.people.filter(function(person) {
       var categories = splitCategories(person.categories);
       var matchFilter = state.filter === '全部' || categories.indexOf(state.filter) !== -1;
+      var matchIdentity = !state.identityFilter || state.identityFilter === '全部' || person.identityType === state.identityFilter;
 
       var searchTarget = [
         person.name,
@@ -9093,7 +9143,7 @@ var APP_VERSION = '1.57';
 
       var matchQuery = !query || searchTarget.indexOf(query) !== -1;
 
-      return matchFilter && matchQuery;
+      return matchFilter && matchIdentity && matchQuery;
     });
   }
 

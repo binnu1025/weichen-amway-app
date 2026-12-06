@@ -5085,3 +5085,92 @@
       max-height: 148px;
     }
   }
+  /* 圖一首頁統計卡互動＋名單筆數＋寬螢幕浮動鈕對齊 */
+  .summary-card.is-action {
+    width: 100%;
+    text-align: left;
+    font-family: inherit;
+    cursor: pointer;
+    border: 1.5px solid transparent;
+    transition: transform .14s ease, border-color .14s ease, box-shadow .14s ease;
+  }
+
+  .summary-card.is-action:active {
+    transform: scale(0.98);
+  }
+
+  .summary-card.is-action.is-selected {
+    border-color: var(--deep-green);
+    background: linear-gradient(135deg, #FFFDFB, #EEF4EC);
+    box-shadow: 0 8px 22px rgba(78, 93, 76, 0.14);
+  }
+
+  .section-count {
+    font-size: 13.5px;
+    font-weight: 800;
+    color: var(--muted);
+    margin-left: 2px;
+  }
+
+  /* 圖二精簡地圖工具列＋模式筆數＋全覽鈕 */
+  .map-mode-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 8px;
+  }
+
+  .map-mode-bar .map-mode-chips {
+    margin-top: 0;
+  }
+
+  .chip-count {
+    display: inline-block;
+    margin-left: 5px;
+    font-size: 11.5px;
+    font-weight: 800;
+    opacity: 0.78;
+  }
+
+  .map-stage-wrap {
+    position: relative;
+  }
+
+  .map-fit-btn {
+    position: absolute;
+    top: 104px;
+    left: 10px;
+    z-index: 450;
+    border: 1px solid rgba(224, 214, 202, 0.95);
+    border-radius: 12px;
+    background: rgba(255, 253, 251, 0.96);
+    color: var(--deep-green);
+    padding: 7px 10px;
+    font-size: 12px;
+    font-weight: 900;
+    box-shadow: 0 6px 18px rgba(64, 56, 48, 0.16);
+    cursor: pointer;
+  }
+
+  .map-fit-btn:hover {
+    background: #F4EEE5;
+  }
+
+  .map-box.map-box-large {
+    height: clamp(400px, calc(100dvh - 215px), 780px);
+    min-height: 400px;
+  }
+
+  @media (min-width: 680px) {
+    .person-add-fab {
+      right: max(22px, calc((100vw - 740px) / 2 + 22px));
+    }
+  }
+
+  @media (min-width: 960px) {
+    .person-add-fab {
+      right: max(22px, calc((100vw - 840px) / 2 + 22px));
+    }
+  }
