@@ -1,4 +1,4 @@
-var APP_VERSION = '1.58';
+var APP_VERSION = '1.59';
 
   // 組織圖縮放範圍：下限要夠小，手機才塞得下整棵樹。
   // 展開／收合造成重建時，用它把捲動位置原封不動放回去。
@@ -185,6 +185,11 @@ var APP_VERSION = '1.58';
 
   try {
     window.addEventListener('popstate', function() {
+      if (typeof isVoiceActive === 'function' && isVoiceActive()) {
+        cancelMic();
+        try { window.history.pushState({ view: 'voice-cancel' }, ''); } catch (e) {}
+        return;
+      }
       if (skipEditorHistoryPop) { skipEditorHistoryPop = false; return; }
       saveVisibleDrafts();
       var editor = document.getElementById('recordEditor');
@@ -5809,6 +5814,8 @@ var APP_VERSION = '1.58';
           '<button type="button" class="btn primary" onclick="openHandbookPersonPicker()">＋ 新增手帳</button>' +
         '</section>' +
 
+        renderVoiceCaptureCard() +
+
         // 使用者要的是「一眼看到每個人下回要做什麼」，所以放在搜尋框上面。
         // 放在時間軸下面的話，要捲過幾十則紀錄才看得到，等於沒有。
         '<section class="info-card next-action-section">' +
@@ -8146,6 +8153,7 @@ var APP_VERSION = '1.58';
         '</section>' +
 
         renderWhitelistToolsCard() +
+        renderVoiceAiSettingsCard() +
         renderSystemToolsCard() +
         renderSystemCleanupCard() +
         renderImportToolsCard() +
@@ -8339,6 +8347,911 @@ var APP_VERSION = '1.58';
     ta.select();
     try { document.execCommand('copy'); showToast(okMessage || '已複製'); } catch (e) { showAlert('請手動複製：\n' + text); }
     document.body.removeChild(ta);
+  }
+
+  /*************************************************
+   * 語音紀錄 ＋ 免費 Gemini AI 解析（雙軌制：Web Speech API + 16kHz WAV 備援）
+   * 直接沿用 AI記事 在 vivo X100 PWA 實測穩定的模型與避坑規則。
+   *************************************************/
+  var VOICE_LS_PREFIX = 'weichen-amway:voice:';
+  var DEFAULT_AI_FAST = 'gemini-3.5-flash-lite';
+  var DEFAULT_AI_MAIN = 'gemini-3.8-flash';
+  var AI_FALLBACKS = ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash'];
+  var AI_THINK_MODES = { budget: { thinkingBudget: 0 }, level: { thinkingLevel: 'minimal' }, none: null };
+
+  var voiceSr = null;
+  var voiceSrCancelled = false;
+  var voiceSrBaseText = '';
+  var voiceRec = null;
+  var voiceBusy = false;
+  var voiceDrafts = [];
+  var voiceAiCfg = null;
+
+  function voiceLsGet(key, fallback) {
+    try {
+      var store = getSnapshotStorage();
+      var raw = store ? store.getItem(VOICE_LS_PREFIX + key) : null;
+      return raw == null ? fallback : JSON.parse(raw);
+    } catch (e) {
+      return fallback;
+    }
+  }
+
+  function voiceLsSet(key, val) {
+    try {
+      var store = getSnapshotStorage();
+      if (store) store.setItem(VOICE_LS_PREFIX + key, JSON.stringify(val));
+    } catch (e) {}
+  }
+
+  function isVoiceActive() {
+    return Boolean(voiceSr || voiceRec);
+  }
+
+  function cleanModelName(m, dflt) {
+    var s = String(m || '').trim();
+    if (!s || /^gemini-(1\.|2\.0|2\.5)/i.test(s)) return dflt;
+    return s;
+  }
+
+  function getAiTodayStr() {
+    return formatDateText(new Date());
+  }
+
+  function getAiCount() {
+    var c = voiceLsGet('aiCount', { date: getAiTodayStr(), count: 0 });
+    return c && c.date === getAiTodayStr() ? (Number(c.count) || 0) : 0;
+  }
+
+  function bumpAiCount() {
+    var next = { date: getAiTodayStr(), count: getAiCount() + 1 };
+    voiceLsSet('aiCount', next);
+    var el = document.getElementById('aiUsageText');
+    if (el) el.textContent = '今日已用 AI：' + next.count + ' 次';
+  }
+
+  function getQuotaOutMap() {
+    return voiceLsGet('quotaOut', {}) || {};
+  }
+
+  function markQuota(model, body) {
+    var perDay = /PerDay|per.?day/i.test(String(body || ''));
+    var until;
+    if (perDay) {
+      var d = new Date();
+      d.setHours(16, 0, 0, 0);
+      if (d <= new Date()) d.setDate(d.getDate() + 1);
+      until = d.getTime();
+    } else {
+      var m = String(body || '').match(/"retryDelay"\s*:\s*"(\d+)/);
+      until = Date.now() + ((m ? Number(m[1]) : 60) + 2) * 1000;
+    }
+    var q = getQuotaOutMap();
+    q[model] = { until: until, perDay: perDay };
+    voiceLsSet('quotaOut', q);
+  }
+
+  function quotaOk(model) {
+    var q = getQuotaOutMap()[model];
+    return !q || q.until < Date.now();
+  }
+
+  function quotaMsg() {
+    var q = getQuotaOutMap();
+    var list = Object.keys(q).filter(function(m) { return q[m] && q[m].until > Date.now(); });
+    if (!list.length) return 'Gemini 免費額度暫時用完，請過一分鐘再試';
+    var soon = Math.min.apply(null, list.map(function(m) { return q[m].until; }));
+    var anyMin = list.some(function(m) { return !q[m].perDay; });
+    if (anyMin) return 'Gemini 每分鐘次數用完了，約 ' + Math.max(1, Math.ceil((soon - Date.now()) / 1000)) + ' 秒後再試';
+    var t = new Date(soon);
+    var pad2 = function(n) { return String(n).padStart(2, '0'); };
+    return '今天的 Gemini 免費次數已用完，' + pad2(t.getHours()) + ':' + pad2(t.getMinutes()) + ' 後會恢復。';
+  }
+
+  function loadVoiceAiConfig(force) {
+    if (!force && voiceAiCfg && voiceAiCfg.key) return Promise.resolve(voiceAiCfg);
+    var cached = voiceLsGet('aiCfg', null);
+    if (!force && cached && cached.key) {
+      voiceAiCfg = cached;
+      return Promise.resolve(voiceAiCfg);
+    }
+    return new Promise(function(resolve) {
+      serverRun(false)
+        .withSuccessHandler(function(c) {
+          if (c && c.key) {
+            voiceAiCfg = {
+              hasKey: true,
+              key: c.key,
+              model: cleanModelName(c.model, DEFAULT_AI_MAIN),
+              fastModel: cleanModelName(c.fastModel, DEFAULT_AI_FAST),
+              think: Object.assign({}, (cached && cached.think) || {}, c.think || {})
+            };
+            voiceLsSet('aiCfg', voiceAiCfg);
+          } else {
+            voiceAiCfg = { hasKey: false, key: '', model: DEFAULT_AI_MAIN, fastModel: DEFAULT_AI_FAST, think: {} };
+            voiceLsSet('aiCfg', voiceAiCfg);
+          }
+          resolve(voiceAiCfg);
+        })
+        .withFailureHandler(function() {
+          resolve(voiceAiCfg || cached || null);
+        })
+        .getAiConfigForWeb();
+    });
+  }
+
+  function feedback(kind) {
+    var mode = voiceLsGet('feedback', 'vibrate');
+    if (mode === 'vibrate' && navigator.vibrate) {
+      try { navigator.vibrate(kind === 'start' ? 25 : [18, 60, 18]); } catch (e) {}
+    }
+    if (mode === 'soft') {
+      try {
+        var AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        var ctx = new AudioCtx();
+        var notes = kind === 'start' ? [523.25, 659.25] : [659.25, 523.25];
+        notes.forEach(function(f, i) {
+          var o = ctx.createOscillator();
+          var g = ctx.createGain();
+          var t = ctx.currentTime + i * 0.09;
+          o.type = 'sine';
+          o.frequency.value = f;
+          g.gain.setValueAtTime(0, t);
+          g.gain.linearRampToValueAtTime(0.05, t + 0.02);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+          o.connect(g);
+          g.connect(ctx.destination);
+          o.start(t);
+          o.stop(t + 0.24);
+        });
+        setTimeout(function() { try { ctx.close(); } catch (e) {} }, 600);
+      } catch (e) {}
+    }
+  }
+
+  function setMic(mode, hint) {
+    var btn = document.getElementById('micBtn');
+    var cancelBtn = document.getElementById('micCancelBtn');
+    var liveEl = document.getElementById('micLive');
+    var hintEl = document.getElementById('micHint');
+    var levelEl = document.getElementById('micLevel');
+    if (btn) {
+      btn.classList.toggle('is-recording', mode === 'rec');
+      btn.classList.toggle('is-busy', mode === 'busy');
+      btn.textContent = mode === 'rec' ? '■ 停止' : (mode === 'busy' ? '解析中…' : '🎤 語音');
+    }
+    if (levelEl) levelEl.style.transform = 'scale(1)';
+    if (cancelBtn) cancelBtn.hidden = mode !== 'rec';
+    if (liveEl && mode !== 'rec') {
+      liveEl.hidden = true;
+      liveEl.textContent = '';
+    }
+    if (hintEl) {
+      hintEl.textContent = hint || (
+        mode === 'rec' ? '聆聽中…說完會自動結束，點「取消」可放棄'
+          : mode === 'busy' ? '免費 Gemini AI 整理中…'
+          : '點「🎤 語音」說話，或直接打一句話交給 AI 整理成手帳／行程'
+      );
+    }
+  }
+
+  function cancelMic() {
+    if (voiceSr) {
+      voiceSrCancelled = true;
+      try { voiceSr.abort(); } catch (e) {}
+      voiceSr = null;
+      var inp = document.getElementById('voiceTextInput');
+      if (inp) inp.value = voiceSrBaseText;
+      setMic('idle', '已取消語音輸入');
+      return;
+    }
+    if (voiceRec) stopRecording(true);
+  }
+
+  function toggleMic() {
+    if (voiceBusy) return;
+    if (voiceSr) { try { voiceSr.stop(); } catch (e) {} return; }
+    if (voiceRec) { stopRecording(false); return; }
+
+    var SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      toggleRecording();
+      return;
+    }
+
+    var r = new SpeechRec();
+    r.lang = 'zh-TW';
+    r.interimResults = true;
+    r.continuous = false;
+    r.maxAlternatives = 1;
+
+    var inp = document.getElementById('voiceTextInput');
+    voiceSrBaseText = inp ? inp.value.trim() : '';
+    voiceSrCancelled = false;
+    var text = '';
+    var err = '';
+
+    r.onstart = function() {
+      feedback('start');
+      setMic('rec', '請說…說完會自動結束');
+    };
+    r.onresult = function(e) {
+      if (voiceSrCancelled) return;
+      var fin = '';
+      var mid = '';
+      for (var i = 0; i < e.results.length; i += 1) {
+        if (e.results[i].isFinal) fin += e.results[i][0].transcript;
+        else mid += e.results[i][0].transcript;
+      }
+      text = (fin + mid).trim();
+      var combined = voiceSrBaseText ? (voiceSrBaseText + ' ' + text).trim() : text;
+      var inputEl = document.getElementById('voiceTextInput');
+      if (inputEl) inputEl.value = combined;
+      var liveEl = document.getElementById('micLive');
+      if (liveEl) {
+        liveEl.hidden = !text;
+        liveEl.textContent = text;
+      }
+      var hintEl = document.getElementById('micHint');
+      if (hintEl) hintEl.textContent = '辨識中…點右側「取消」可放棄';
+    };
+    r.onerror = function(e) {
+      if (voiceSrCancelled) return;
+      var map = {
+        'not-allowed': '請允許麥克風權限後再試一次',
+        'service-not-allowed': '請允許麥克風權限後再試一次',
+        'no-speech': '沒有聽到聲音，再試一次',
+        'network': '語音轉文字需要網路，請改用打字',
+        'audio-capture': '無法開啟麥克風',
+        'aborted': ''
+      };
+      err = Object.prototype.hasOwnProperty.call(map, e.error) ? map[e.error] : ('語音辨識失敗（' + e.error + '）');
+    };
+    r.onend = function() {
+      voiceSr = null;
+      var inputEl = document.getElementById('voiceTextInput');
+      if (voiceSrCancelled) {
+        voiceSrCancelled = false;
+        if (inputEl) inputEl.value = voiceSrBaseText;
+        setMic('idle', '已取消語音輸入');
+        return;
+      }
+      feedback('stop');
+      var combined = voiceSrBaseText ? (voiceSrBaseText + ' ' + text).trim() : text;
+      if (!err && text) {
+        if (voiceLsGet('voiceAutoSubmit', true)) {
+          if (inputEl) inputEl.value = combined;
+          setMic('idle');
+          submitVoiceInput({ text: combined });
+        } else {
+          if (inputEl) {
+            inputEl.value = combined;
+            inputEl.focus();
+            try { inputEl.setSelectionRange(inputEl.value.length, inputEl.value.length); } catch (e) {}
+          }
+          setMic('idle', '已填入輸入框，改好字再按「AI 解析」');
+        }
+      } else {
+        setMic('idle', err || '沒有聽到聲音，再試一次');
+      }
+    };
+
+    voiceSr = r;
+    try {
+      r.start();
+    } catch (e) {
+      voiceSr = null;
+      setMic('idle', '無法啟動語音辨識');
+    }
+  }
+
+  function toggleRecording() {
+    if (voiceBusy) return;
+    if (voiceRec) { stopRecording(false); return; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      showToast('這個瀏覽器不支援錄音，請直接打字');
+      return;
+    }
+
+    navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+    }).then(function(stream) {
+      feedback('start');
+      var AudioCtx = window.AudioContext || window.webkitAudioContext;
+      var ctx = new AudioCtx();
+      var src = ctx.createMediaStreamSource(stream);
+      var proc = ctx.createScriptProcessor(4096, 1, 1);
+      var r = {
+        stream: stream, ctx: ctx, src: src, proc: proc,
+        chunks: [], rate: ctx.sampleRate, total: 0, silent: 0, spoke: false, noise: 0, frames: 0
+      };
+      voiceRec = r;
+      proc.onaudioprocess = function(e) {
+        if (voiceRec !== r) return;
+        var d = e.inputBuffer.getChannelData(0);
+        r.chunks.push(new Float32Array(d));
+        var sum = 0;
+        for (var i = 0; i < d.length; i += 1) sum += d[i] * d[i];
+        var rms = Math.sqrt(sum / d.length);
+        var ms = d.length / r.rate * 1000;
+        r.total += ms;
+        r.frames += 1;
+        if (r.frames <= 3) r.noise = Math.min(0.03, Math.max(r.noise, rms));
+        var th = Math.max(0.012, r.noise * 2.5);
+        if (rms > th) { r.spoke = true; r.silent = 0; }
+        else r.silent += ms;
+        var levelEl = document.getElementById('micLevel');
+        if (levelEl) levelEl.style.transform = 'scale(' + (1 + Math.min(rms / th, 4) * 0.12).toFixed(2) + ')';
+        if ((r.spoke && r.silent > 1000) || r.total > 30000 || (!r.spoke && r.total > 7000)) {
+          stopRecording(false);
+        }
+      };
+      src.connect(proc);
+      proc.connect(ctx.destination);
+      setMic('rec', '錄音中（備援模式）…說完靜音 1 秒會自動停止');
+    }).catch(function(e) {
+      setMic('idle', e && e.name === 'NotAllowedError' ? '請允許麥克風權限後再試一次' : '無法開啟麥克風');
+    });
+  }
+
+  function stopRecording(cancelled) {
+    var r = voiceRec;
+    if (!r) return;
+    voiceRec = null;
+    try { r.proc.disconnect(); r.src.disconnect(); } catch (e) {}
+    try { r.stream.getTracks().forEach(function(t) { t.stop(); }); } catch (e) {}
+    try { r.ctx.close(); } catch (e) {}
+    if (cancelled) {
+      setMic('idle', '已取消錄音');
+      return;
+    }
+    feedback('stop');
+    if (!r.spoke || r.total < 500) {
+      setMic('idle', '沒有聽到聲音，再試一次');
+      return;
+    }
+    var tail = Math.floor(Math.max(0, r.silent - 300) / 1000 * r.rate / 4096);
+    if (tail > 0) r.chunks.splice(r.chunks.length - tail, tail);
+    var wav = encodeWav(r.chunks, r.rate, 16000);
+    var fr = new FileReader();
+    fr.onload = function() {
+      var b64 = String(fr.result || '').split(',')[1] || '';
+      if (b64) submitVoiceInput({ audio: b64, mimeType: 'audio/wav' });
+    };
+    fr.readAsDataURL(wav);
+  }
+
+  function encodeWav(chunks, inRate, outRate) {
+    var len = chunks.reduce(function(n, c) { return n + c.length; }, 0);
+    var all = new Float32Array(len);
+    var off = 0;
+    chunks.forEach(function(c) { all.set(c, off); off += c.length; });
+    var ratio = inRate / outRate;
+    var outLen = Math.floor(len / ratio);
+    var buf = new ArrayBuffer(44 + outLen * 2);
+    var v = new DataView(buf);
+    var str = function(o, s) { for (var i = 0; i < s.length; i += 1) v.setUint8(o + i, s.charCodeAt(i)); };
+    str(0, 'RIFF'); v.setUint32(4, 36 + outLen * 2, true); str(8, 'WAVE'); str(12, 'fmt ');
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, outRate, true); v.setUint32(28, outRate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+    str(36, 'data'); v.setUint32(40, outLen * 2, true);
+    for (var i = 0; i < outLen; i += 1) {
+      var a = Math.floor(i * ratio);
+      var b = Math.min(len, Math.floor((i + 1) * ratio));
+      var s = 0;
+      for (var j = a; j < b; j += 1) s += all[j];
+      var x = Math.max(-1, Math.min(1, s / Math.max(1, b - a)));
+      v.setInt16(44 + i * 2, x < 0 ? x * 0x8000 : x * 0x7fff, true);
+    }
+    return new Blob([buf], { type: 'audio/wav' });
+  }
+
+  function buildVoiceAiPrompt(text, isAudio) {
+    var now = new Date();
+    var week = ['日', '一', '二', '三', '四', '五', '六'];
+    var pad2 = function(n) { return String(n).padStart(2, '0'); };
+    var names = (state.people || []).map(function(p) { return p.name; }).filter(Boolean).slice(0, 150);
+    return [
+      '你是繁體中文「緯宸安麗日記」CRM 語音紀錄助理。把使用者的' + (isAudio ? '錄音' : '輸入') + '內容拆解成一或多筆資料，只輸出純 JSON。',
+      '現在時間：' + getAiTodayStr() + ' ' + pad2(now.getHours()) + ':' + pad2(now.getMinutes()) + '（星期' + week[now.getDay()] + '，台灣時區）。',
+      names.length ? '現有夥伴名單（請優先比對正確同音姓名）：' + names.join('、') : '',
+      '',
+      '輸出格式：{"transcript":"' + (isAudio ? '錄音的逐字稿（繁體中文）' : '') + '","items":[...],"message":"無法解析時給使用者的簡短說明，否則空字串"}',
+      '手帳跟進：{"type":"followup","personName":"對象姓名或空字串","followupDate":"YYYY-MM-DD","method":"見面|電話|LINE|活動|其他","content":"重點跟進內容","nextAction":"下回要做什麼或空字串"}',
+      '排定行程：{"type":"schedule","date":"YYYY-MM-DD","slot":"早上|下午|晚上","title":"要做什麼（有時間可放開頭如 15:00 約喝咖啡）","personName":"對象姓名或空字串","note":"補充或空字串"}',
+      '',
+      '規則：',
+      '- 已經發生過的聯絡、聊天、拜訪、換濾心、關心等 → followup；沒提日期用今天；有提到下次要做的事填進 nextAction。',
+      '- 未來約定好的碰面、會議、換濾心預約、聚餐等 → schedule；相對日期（明天、後天、週五、下週三）換算成 YYYY-MM-DD；時段只能是 早上、下午、晚上。',
+      '- 一句話同時包含「剛剛聊了什麼」與「約好未來哪天見面」時，請拆成一筆 followup 與一筆 schedule。',
+      '- 涉及健康或保健品分享時，忠實記錄為對方的想法或分享內容，不可寫成醫療診斷或療效保證。',
+      '- 完全無法理解時 items 為空陣列並在 message 簡短說明。',
+      '',
+      isAudio ? '使用者的錄音在附件。' : '使用者說：' + text
+    ].filter(Boolean).join('\n');
+  }
+
+  function matchPersonIdByName(name) {
+    var target = normalizeText(name);
+    if (!target) return '';
+    var exact = (state.people || []).find(function(p) { return normalizeText(p.name) === target; });
+    if (exact) return exact.personId;
+    var partial = (state.people || []).find(function(p) {
+      var pn = normalizeText(p.name);
+      return pn && (pn.indexOf(target) !== -1 || target.indexOf(pn) !== -1);
+    });
+    return partial ? partial.personId : '';
+  }
+
+  function normalizeClientVoiceItem(it) {
+    if (!it || typeof it !== 'object') return null;
+    var todayStr = getAiTodayStr();
+    var fixDate = function(s) { return /^\d{4}-\d{2}-\d{2}$/.test(String(s || '').trim()) ? String(s).trim() : todayStr; };
+    var personName = String(it.personName || '').trim();
+    var personId = matchPersonIdByName(personName);
+    if (it.type === 'schedule') {
+      var rs = String(it.slot || '').trim();
+      var slot = (rs === '早上' || rs === '上午' || rs === '早') ? '早上' : (rs === '晚上' || rs === '晚') ? '晚上' : '下午';
+      var title = String(it.title || '').trim();
+      if (!title) return null;
+      return { type: 'schedule', date: fixDate(it.date), slot: slot, title: title, personId: personId, personName: personName, note: String(it.note || '').trim() };
+    }
+    var methods = ['見面', '電話', 'LINE', '活動', '其他'];
+    var rm = String(it.method || '').trim();
+    var method = methods.indexOf(rm) >= 0 ? rm : (/line|訊息/i.test(rm) ? 'LINE' : (/電|通話/i.test(rm) ? '電話' : (/會|場|活動/i.test(rm) ? '活動' : '見面')));
+    var content = String(it.content || '').trim();
+    if (!content) return null;
+    return { type: 'followup', personId: personId, personName: personName, followupDate: fixDate(it.followupDate || it.date), method: method, content: content, nextAction: String(it.nextAction || '').trim() };
+  }
+
+  async function streamModel(model, parts, onText) {
+    var known = voiceAiCfg && voiceAiCfg.think && voiceAiCfg.think[model];
+    var order = known ? [known].concat(['level', 'none', 'budget'].filter(function(x) { return x !== known; })) : ['level', 'none', 'budget'];
+
+    for (var i = 0; i < order.length; i += 1) {
+      var gen = { responseMimeType: 'application/json', temperature: 0.1, maxOutputTokens: 1024 };
+      if (AI_THINK_MODES[order[i]]) gen.thinkingConfig = AI_THINK_MODES[order[i]];
+      var ctrl = new AbortController();
+      var timer = setTimeout(function() { ctrl.abort(); }, 20000);
+      var res;
+      try {
+        res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':streamGenerateContent?alt=sse', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': voiceAiCfg.key },
+          body: JSON.stringify({ contents: [{ role: 'user', parts: parts }], generationConfig: gen }),
+          signal: ctrl.signal
+        });
+      } catch (e) {
+        clearTimeout(timer);
+        throw new Error(e && e.name === 'AbortError' ? 'AI 回應逾時，請稍後再試' : '網路連線失敗');
+      }
+      if (!res.ok) {
+        clearTimeout(timer);
+        var body = await res.text();
+        if (res.status === 400 && order[i] !== 'none' && i < order.length - 1) {
+          if (known && i === 0 && voiceAiCfg.think) {
+            delete voiceAiCfg.think[model];
+            voiceLsSet('aiCfg', voiceAiCfg);
+          }
+          continue;
+        }
+        var errMsg = body;
+        try { errMsg = JSON.parse(body).error.message; } catch (e) {}
+        var err = new Error(String(errMsg || '').slice(0, 200));
+        err.status = res.status;
+        err.body = body;
+        throw err;
+      }
+
+      if (!known || i > 0) {
+        voiceAiCfg.think = voiceAiCfg.think || {};
+        voiceAiCfg.think[model] = order[i];
+        voiceLsSet('aiCfg', voiceAiCfg);
+      }
+
+      var reader = res.body.getReader();
+      var dec = new TextDecoder();
+      var buf = '';
+      var text = '';
+      var consumeLine = function(line) {
+        line = line.trim();
+        if (line.indexOf('data:') !== 0) return;
+        try {
+          var j = JSON.parse(line.slice(5));
+          var ps = (((j.candidates || [])[0] || {}).content || {}).parts || [];
+          text += ps.filter(function(p) { return !p.thought; }).map(function(p) { return p.text || ''; }).join('');
+          if (onText) onText(text);
+        } catch (e) {}
+      };
+      try {
+        while (true) {
+          var chunk = await reader.read();
+          if (chunk.done) break;
+          buf += dec.decode(chunk.value, { stream: true });
+          var nl;
+          while ((nl = buf.indexOf('\n')) >= 0) {
+            consumeLine(buf.slice(0, nl));
+            buf = buf.slice(nl + 1);
+          }
+        }
+        buf += dec.decode();
+        if (buf.trim()) buf.split('\n').forEach(consumeLine);
+      } finally {
+        clearTimeout(timer);
+      }
+      return text;
+    }
+  }
+
+  async function directParse(payload) {
+    var isAudio = Boolean(payload.audio);
+    var parts = [{ text: buildVoiceAiPrompt(payload.text || '', isAudio) }];
+    if (isAudio) parts.push({ inline_data: { mime_type: payload.mimeType || 'audio/wav', data: payload.audio } });
+
+    var onText = function(t) {
+      var m = t.match(/"transcript"\s*:\s*"((?:[^"\\]|\\.)*)/);
+      if (m && m[1]) {
+        var hintEl = document.getElementById('micHint');
+        if (hintEl) hintEl.textContent = '聽到：' + m[1].replace(/\\(.)/g, '$1');
+      }
+    };
+
+    var fast = cleanModelName(voiceAiCfg.fastModel, DEFAULT_AI_FAST);
+    var main = cleanModelName(voiceAiCfg.model, DEFAULT_AI_MAIN);
+    var order = voiceLsGet('aiSpeed', 'fast') === 'accurate'
+      ? [main, fast].concat(AI_FALLBACKS)
+      : [fast, main].concat(AI_FALLBACKS);
+    order = order.filter(function(m, i) { return m && order.indexOf(m) === i; });
+    var usable = order.filter(quotaOk);
+    if (!usable.length) throw new Error(quotaMsg());
+
+    for (var i = 0; i < usable.length; i += 1) {
+      var model = usable[i];
+      try {
+        var raw = await streamModel(model, parts, onText);
+        var j = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, ''));
+        var items = (Array.isArray(j) ? j : (j.items || [])).map(normalizeClientVoiceItem).filter(Boolean);
+        bumpAiCount();
+        return {
+          text: payload.text || String(j.transcript || '').trim(),
+          items: items,
+          model: model,
+          message: items.length ? '' : (j.message || '聽不太懂，可以換個說法嗎？')
+        };
+      } catch (err) {
+        if (err && err.status === 429) {
+          markQuota(model, err.body || err.message);
+          if (i < usable.length - 1) continue;
+          throw new Error(quotaMsg());
+        }
+        if (err && err.status === 404 && i < usable.length - 1) continue;
+        throw err;
+      }
+    }
+    throw new Error('AI 解析失敗，請稍後再試');
+  }
+
+  async function submitVoiceInput(payload) {
+    if (voiceBusy) return;
+    var p = payload || {};
+    if (!p.text && !p.audio) {
+      var inp = document.getElementById('voiceTextInput');
+      p.text = inp ? inp.value.trim() : '';
+    }
+    if (!p.text && !p.audio) {
+      showToast('請先說話或輸入內容');
+      return;
+    }
+
+    voiceBusy = true;
+    setMic('busy', p.audio ? '正在用免費 Gemini 聽寫與整理…' : '正在用免費 Gemini AI 整理…');
+
+    try {
+      var cfg = await loadVoiceAiConfig(false);
+      var result;
+      if (cfg && cfg.key && typeof fetch === 'function') {
+        result = await directParse(p);
+      } else {
+        result = await new Promise(function(resolve, reject) {
+          serverRun(false)
+            .withSuccessHandler(function(r) {
+              if (r && Array.isArray(r.items)) {
+                r.items = r.items.map(normalizeClientVoiceItem).filter(Boolean);
+              }
+              bumpAiCount();
+              resolve(r);
+            })
+            .withFailureHandler(reject)
+            .parseVoiceNoteForWeb({
+              text: p.text || '',
+              audio: p.audio || '',
+              mimeType: p.mimeType || 'audio/wav',
+              speed: voiceLsGet('aiSpeed', 'fast'),
+              peopleNames: (state.people || []).map(function(x) { return x.name; }).filter(Boolean).slice(0, 150)
+            });
+        });
+      }
+
+      if (result && result.text) {
+        var inputEl = document.getElementById('voiceTextInput');
+        if (inputEl) inputEl.value = result.text;
+      }
+
+      if (result && result.items && result.items.length) {
+        voiceDrafts = result.items;
+        renderVoiceDraftsSlot();
+        setMic('idle', '已解析 ' + result.items.length + ' 筆（' + (result.model || 'Gemini') + '），確認無誤後點存入');
+      } else {
+        setMic('idle', (result && result.message) || '聽不太懂，請換個說法或補充對象與內容');
+      }
+    } catch (err) {
+      var msg = (err && err.message) || 'AI 解析失敗';
+      setMic('idle', msg);
+      if (/尚未設定 Gemini 金鑰/.test(msg)) {
+        showAlert('尚未設定免費 Gemini API 金鑰。\n請到右上角 ☰ →「設定」→「語音與免費 Gemini AI 設定」貼上您的金鑰。');
+      } else {
+        showToast(msg);
+      }
+    } finally {
+      voiceBusy = false;
+    }
+  }
+
+  function renderVoiceCaptureCard() {
+    var session = getAuthSession();
+    if (isExternalWebMode() && session && session.user && session.user.role === 'viewer') {
+      return '';
+    }
+    return '' +
+      '<section class="info-card voice-capture-card">' +
+        '<div class="voice-head">' +
+          '<div>' +
+            '<div class="info-title" style="margin:0;">🎤 語音快記</div>' +
+            '<div class="detail-subtitle" style="margin-top:2px;">說一句話，免費 Gemini AI 自動拆成手帳或行程</div>' +
+          '</div>' +
+          '<div class="voice-mic-wrap">' +
+            '<span id="micLevel" class="mic-level-ring" aria-hidden="true"></span>' +
+            '<button id="micBtn" type="button" class="btn primary voice-mic-btn" onclick="toggleMic()">🎤 語音</button>' +
+            '<button id="micCancelBtn" type="button" class="btn secondary voice-cancel-btn" hidden onclick="cancelMic()">取消</button>' +
+          '</div>' +
+        '</div>' +
+        '<div id="micLive" class="mic-live" hidden></div>' +
+        '<div id="micHint" class="voice-hint">點「🎤 語音」說話，或直接打一句話交給 AI 整理成手帳／行程</div>' +
+        '<div class="voice-input-row">' +
+          '<textarea id="voiceTextInput" class="voice-textarea" rows="2" placeholder="例：昨天跟呂廣仁見面聊淨水器，下週三下午約換濾心"></textarea>' +
+          '<button type="button" class="btn secondary voice-parse-btn" onclick="submitVoiceInput()">AI 解析</button>' +
+        '</div>' +
+        '<div id="voiceDraftsSlot">' + renderVoiceDraftsHtml() + '</div>' +
+      '</section>';
+  }
+
+  function renderVoiceDraftsSlot() {
+    var slot = document.getElementById('voiceDraftsSlot');
+    if (slot) slot.innerHTML = renderVoiceDraftsHtml();
+  }
+
+  function renderVoicePersonOptions(selectedId) {
+    var sorted = (state.people || []).slice().sort(function(a, b) {
+      return String(a.name || '').localeCompare(String(b.name || ''), 'zh-Hant');
+    });
+    return '<option value="">（請選擇對象）</option>' + sorted.map(function(p) {
+      return '<option value="' + escapeHtml(p.personId) + '"' + (p.personId === selectedId ? ' selected' : '') + '>' +
+        escapeHtml(p.name + (p.amwayId ? '｜' + p.amwayId : '')) +
+      '</option>';
+    }).join('');
+  }
+
+  function updateVoiceDraftField(idx, field, value) {
+    if (!voiceDrafts[idx]) return;
+    voiceDrafts[idx][field] = value;
+    if (field === 'personId') {
+      var p = (state.people || []).find(function(x) { return x.personId === value; });
+      voiceDrafts[idx].personName = p ? p.name : '';
+    }
+  }
+
+  function removeVoiceDraft(idx) {
+    voiceDrafts.splice(idx, 1);
+    renderVoiceDraftsSlot();
+  }
+
+  function saveVoiceDraft(idx) {
+    var item = voiceDrafts[idx];
+    if (!item) return;
+
+    if (item.type === 'schedule') {
+      if (!item.title) { showAlert('請填寫行程要做什麼。'); return; }
+      serverRun('儲存行程中...')
+        .withSuccessHandler(function() {
+          voiceDrafts.splice(idx, 1);
+          renderVoiceDraftsSlot();
+          invalidateCrmBundle();
+          showToast('已存入排定行程');
+        })
+        .withFailureHandler(handleActionError)
+        .saveScheduleForWeb({
+          date: item.date,
+          slot: item.slot,
+          title: item.title,
+          personId: item.personId || '',
+          personName: item.personName || '',
+          note: item.note || ''
+        });
+      return;
+    }
+
+    if (!item.personId) {
+      showAlert('請先選擇這筆手帳對應的夥伴對象。');
+      return;
+    }
+    if (!item.content) {
+      showAlert('請填寫跟進內容。');
+      return;
+    }
+    serverRun('儲存手帳中...')
+      .withSuccessHandler(function() {
+        voiceDrafts.splice(idx, 1);
+        renderVoiceDraftsSlot();
+        invalidateCrmBundle();
+        showToast('已存入跟進手帳');
+        var board = document.getElementById('nextActionBoard');
+        if (board) board.innerHTML = renderNextActionBoard();
+      })
+      .withFailureHandler(handleActionError)
+      .saveFollowupForWeb({
+        personId: item.personId,
+        followupDate: item.followupDate,
+        method: item.method || '見面',
+        content: item.content,
+        nextAction: item.nextAction || ''
+      });
+  }
+
+  function renderVoiceDraftsHtml() {
+    if (!voiceDrafts.length) return '';
+    return '<div class="voice-drafts">' +
+      voiceDrafts.map(function(item, idx) {
+        if (item.type === 'schedule') {
+          return '<div class="voice-draft-card is-schedule">' +
+            '<div class="voice-draft-head">' +
+              '<span class="voice-draft-badge is-schedule">📅 排定行程</span>' +
+              '<button type="button" class="wl-btn is-danger" onclick="removeVoiceDraft(' + idx + ')">移除</button>' +
+            '</div>' +
+            '<div class="voice-draft-grid">' +
+              '<input type="date" value="' + escapeHtml(item.date) + '" onchange="updateVoiceDraftField(' + idx + ',\'date\',this.value)">' +
+              '<select onchange="updateVoiceDraftField(' + idx + ',\'slot\',this.value)">' +
+                ['早上', '下午', '晚上'].map(function(s) {
+                  return '<option value="' + s + '"' + (item.slot === s ? ' selected' : '') + '>' + s + '</option>';
+                }).join('') +
+              '</select>' +
+            '</div>' +
+            '<input type="text" value="' + escapeHtml(item.title) + '" placeholder="要做什麼" oninput="updateVoiceDraftField(' + idx + ',\'title\',this.value)">' +
+            '<select onchange="updateVoiceDraftField(' + idx + ',\'personId\',this.value)">' + renderVoicePersonOptions(item.personId) + '</select>' +
+            '<button type="button" class="btn primary full" onclick="saveVoiceDraft(' + idx + ')">✓ 確認存入行程</button>' +
+          '</div>';
+        }
+
+        return '<div class="voice-draft-card is-followup">' +
+          '<div class="voice-draft-head">' +
+            '<span class="voice-draft-badge is-followup">📝 跟進手帳</span>' +
+            '<button type="button" class="wl-btn is-danger" onclick="removeVoiceDraft(' + idx + ')">移除</button>' +
+          '</div>' +
+          '<div class="voice-draft-grid">' +
+            '<select onchange="updateVoiceDraftField(' + idx + ',\'personId\',this.value)">' + renderVoicePersonOptions(item.personId) + '</select>' +
+            '<select onchange="updateVoiceDraftField(' + idx + ',\'method\',this.value)">' +
+              ['見面', '電話', 'LINE', '活動', '其他'].map(function(m) {
+                return '<option value="' + m + '"' + (item.method === m ? ' selected' : '') + '>' + m + '</option>';
+              }).join('') +
+            '</select>' +
+          '</div>' +
+          '<input type="date" value="' + escapeHtml(item.followupDate) + '" onchange="updateVoiceDraftField(' + idx + ',\'followupDate\',this.value)">' +
+          '<textarea rows="2" placeholder="跟進內容" oninput="updateVoiceDraftField(' + idx + ',\'content\',this.value)">' + escapeHtml(item.content) + '</textarea>' +
+          '<input type="text" value="' + escapeHtml(item.nextAction || '') + '" placeholder="下回要做什麼（選填）" oninput="updateVoiceDraftField(' + idx + ',\'nextAction\',this.value)">' +
+          '<button type="button" class="btn primary full" onclick="saveVoiceDraft(' + idx + ')">✓ 確認存入手帳</button>' +
+        '</div>';
+      }).join('') +
+    '</div>';
+  }
+
+  function renderVoiceAiSettingsCard() {
+    var session = getAuthSession();
+    if (isExternalWebMode() && session && session.user && session.user.role === 'viewer') {
+      return '';
+    }
+    var cached = voiceAiCfg || voiceLsGet('aiCfg', null);
+    if (!state.aiConfigChecked) {
+      state.aiConfigChecked = true;
+      loadVoiceAiConfig(true).then(function() {
+        if (document.getElementById('aiKeyStatusText')) renderSettingsPageWithData();
+      });
+    }
+    var hasKey = Boolean(cached && cached.hasKey);
+    var autoSubmit = voiceLsGet('voiceAutoSubmit', true);
+    var fbMode = voiceLsGet('feedback', 'vibrate');
+    var speed = voiceLsGet('aiSpeed', 'fast');
+
+    return '' +
+      '<section class="settings-card settings-group">' +
+        '<div class="info-title">語音紀錄與免費 Gemini AI</div>' +
+        '<div id="aiKeyStatusText" class="note-box">' +
+          '狀態：' + (hasKey ? '✅ 已設定 Gemini 免費金鑰' : '尚未設定金鑰（僅存於您的 Apps Script 屬性，不進 Git）') +
+          '<br><span id="aiUsageText">今日已用 AI：' + getAiCount() + ' 次</span>' +
+        '</div>' +
+        '<div class="wl-add-form">' +
+          '<div class="field compact-field">' +
+            '<label>Gemini API 金鑰（免費額度，可至 Google AI Studio 申請）</label>' +
+            '<input id="geminiKeyInput" type="password" autocomplete="off" placeholder="' + (hasKey ? '已設定（如需更換請貼上新金鑰）' : '貼上 AIza... 金鑰') + '">' +
+          '</div>' +
+          '<div class="card-actions">' +
+            '<button id="saveGeminiKeyBtn" type="button" class="btn primary full" onclick="saveGeminiKeyFromSettings()">儲存 Gemini 金鑰</button>' +
+            (hasKey ? '<button type="button" class="btn secondary" onclick="clearGeminiKeyFromSettings()">清除金鑰</button>' : '') +
+          '</div>' +
+          '<div class="wl-add-grid">' +
+            '<div class="field compact-field">' +
+              '<label>說完語音後</label>' +
+              '<select onchange="voiceLsSet(\'voiceAutoSubmit\', this.value === \'auto\'); showToast(\'已更新語音結束行為\');">' +
+                '<option value="auto"' + (autoSubmit ? ' selected' : '') + '>自動送出 AI 解析（預設）</option>' +
+                '<option value="edit"' + (!autoSubmit ? ' selected' : '') + '>先停在輸入框讓我改字</option>' +
+              '</select>' +
+            '</div>' +
+            '<div class="field compact-field">' +
+              '<label>開始／結束回饋</label>' +
+              '<select onchange="voiceLsSet(\'feedback\', this.value); feedback(\'start\');">' +
+                '<option value="vibrate"' + (fbMode === 'vibrate' ? ' selected' : '') + '>震動回饋（預設）</option>' +
+                '<option value="soft"' + (fbMode === 'soft' ? ' selected' : '') + '>輕柔提示音</option>' +
+                '<option value="off"' + (fbMode === 'off' ? ' selected' : '') + '>關閉</option>' +
+              '</select>' +
+            '</div>' +
+          '</div>' +
+          '<div class="field compact-field">' +
+            '<label>Gemini 免費模型速度</label>' +
+            '<select onchange="voiceLsSet(\'aiSpeed\', this.value); showToast(\'已更新模型偏好\');">' +
+              '<option value="fast"' + (speed === 'fast' ? ' selected' : '') + '>快速模式（gemini-3.5-flash-lite 優先）</option>' +
+              '<option value="accurate"' + (speed === 'accurate' ? ' selected' : '') + '>精準模式（gemini-3.8-flash 優先）</option>' +
+            '</select>' +
+          '</div>' +
+        '</div>' +
+      '</section>';
+  }
+
+  function saveGeminiKeyFromSettings() {
+    var inp = document.getElementById('geminiKeyInput');
+    var btn = document.getElementById('saveGeminiKeyBtn');
+    var key = String((inp && inp.value) || '').trim();
+    if (!key) {
+      showAlert('請先貼上 Gemini API 金鑰。');
+      return;
+    }
+    setButtonBusy(btn, true, '儲存中...');
+    serverRun()
+      .withSuccessHandler(function(res) {
+        if (inp) inp.value = '';
+        voiceAiCfg = null;
+        loadVoiceAiConfig(true).then(function() {
+          showToast((res && res.message) || '已儲存 Gemini 金鑰');
+          renderSettingsPageWithData();
+        });
+      })
+      .withFailureHandler(function(err) {
+        setButtonBusy(btn, false);
+        handleActionError(err);
+      })
+      .saveAiConfigForWeb({ key: key });
+  }
+
+  function clearGeminiKeyFromSettings() {
+    showConfirm('確定要清除已儲存的 Gemini API 金鑰嗎？', function() {
+      serverRun('清除中...')
+        .withSuccessHandler(function() {
+          voiceAiCfg = null;
+          voiceLsSet('aiCfg', null);
+          showToast('已清除 Gemini 金鑰');
+          renderSettingsPageWithData();
+        })
+        .withFailureHandler(handleActionError)
+        .saveAiConfigForWeb({ clearKey: true });
+    }, { confirmText: '確定清除' });
   }
 
   function renderSystemToolsCard() {

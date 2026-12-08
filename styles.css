@@ -5174,3 +5174,169 @@
       right: max(22px, calc((100vw - 840px) / 2 + 22px));
     }
   }
+
+  /* 語音紀錄 ＋ 免費 Gemini AI 解析卡片 */
+  .voice-capture-card {
+    background: linear-gradient(135deg, #FFFDFB, #F5F0E7);
+    border: 1px solid #E5DBCE;
+  }
+
+  .voice-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .voice-mic-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .mic-level-ring {
+    position: absolute;
+    left: -3px;
+    top: -3px;
+    width: calc(100% + 6px);
+    height: calc(100% + 6px);
+    border-radius: 999px;
+    pointer-events: none;
+    transition: transform .1s ease;
+  }
+
+  .voice-mic-btn {
+    position: relative;
+    z-index: 1;
+    padding: 9px 16px;
+    border-radius: 999px;
+    font-size: 14px;
+    font-weight: 900;
+  }
+
+  .voice-mic-btn.is-recording {
+    background: #B44D3D !important;
+    box-shadow: 0 0 0 4px rgba(180, 77, 61, 0.22);
+  }
+
+  .voice-mic-btn.is-busy {
+    opacity: 0.72;
+  }
+
+  .voice-cancel-btn {
+    position: relative;
+    z-index: 1;
+    padding: 9px 13px;
+    border-radius: 999px;
+    font-size: 13px;
+  }
+
+  .mic-live {
+    margin-top: 10px;
+    padding: 10px 12px;
+    border-radius: 14px;
+    background: #EEF4EC;
+    border: 1px solid #D5E4D2;
+    color: #2E472F;
+    font-size: 14px;
+    font-weight: 800;
+    line-height: 1.5;
+  }
+
+  .voice-hint {
+    margin-top: 8px;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--muted);
+  }
+
+  .voice-input-row {
+    margin-top: 10px;
+    display: flex;
+    gap: 8px;
+    align-items: flex-end;
+  }
+
+  .voice-textarea {
+    flex: 1 1 auto;
+    min-width: 0;
+    border: 1px solid #E3D9CD;
+    border-radius: 14px;
+    background: #FFFDFB;
+    padding: 10px 12px;
+    font-size: 14px;
+    font-family: inherit;
+    color: var(--text);
+    resize: vertical;
+  }
+
+  .voice-parse-btn {
+    flex-shrink: 0;
+    min-height: 44px;
+    padding: 10px 14px;
+    border-radius: 14px;
+    white-space: nowrap;
+  }
+
+  .voice-drafts {
+    margin-top: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .voice-draft-card {
+    padding: 12px;
+    border-radius: 16px;
+    background: #FFFDFB;
+    border: 1px solid #E5DBCE;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .voice-draft-card input,
+  .voice-draft-card select,
+  .voice-draft-card textarea {
+    width: 100%;
+    box-sizing: border-box;
+    border: 1px solid #E4DBD0;
+    border-radius: 10px;
+    padding: 8px 10px;
+    font-size: 13.5px;
+    font-family: inherit;
+    background: #FAF7F2;
+    color: var(--text);
+  }
+
+  .voice-draft-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .voice-draft-badge {
+    font-size: 12px;
+    font-weight: 900;
+    padding: 3px 10px;
+    border-radius: 999px;
+  }
+
+  .voice-draft-badge.is-followup {
+    background: #E6F0E4;
+    color: #355635;
+  }
+
+  .voice-draft-badge.is-schedule {
+    background: #E5EEF5;
+    color: #2E5870;
+  }
+
+  .voice-draft-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
