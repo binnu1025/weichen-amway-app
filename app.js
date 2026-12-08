@@ -1,4 +1,4 @@
-var APP_VERSION = '1.59';
+var APP_VERSION = '1.60';
 
   // 組織圖縮放範圍：下限要夠小，手機才塞得下整棵樹。
   // 展開／收合造成重建時，用它把捲動位置原封不動放回去。
@@ -75,6 +75,7 @@ var APP_VERSION = '1.59';
     currentPersonDetailId: '',
     personDetailTab: 'overview',
     handbookTab: 'own',
+    handbookSectionTab: 'todo',
     handbookTimeline: null,
     handbookTimelineLoadedAt: 0,
     handbookTimelineQuery: '',
@@ -103,7 +104,7 @@ var APP_VERSION = '1.59';
   var viewRestoreToken = 0;
   var restoringScroll = false;
   var skipEditorHistoryPop = false;
-  var viewStateKeys = ['query','filter','identityFilter','personSort','personListLimit','waterFilter','mapMode','mapSearchQuery','personDetailTab','handbookTab','handbookTimelineQuery','longMonth','longDay','longTab','longCustomerFilter'];
+  var viewStateKeys = ['query','filter','identityFilter','personSort','personListLimit','waterFilter','mapMode','mapSearchQuery','personDetailTab','handbookTab','handbookSectionTab','handbookTimelineQuery','longMonth','longDay','longTab','longCustomerFilter'];
 
   function viewKey(entry) { return entry.name + ':' + JSON.stringify(entry.args || []); }
   function rememberView() {
@@ -1484,10 +1485,15 @@ var APP_VERSION = '1.59';
       return item.status === 'done';
     }).length;
 
-    return '<section class="info-card done-board-section">' +
-        '<div class="info-title">已完成 ' +
-          '<span class="done-board-count">' + doneCount + '</span></div>' +
-        '<div class="detail-subtitle">打過勾或叉的事都在這裡，按 ↩ 可以放回待辦。</div>' +
+    return '<details class="info-card done-board-section">' +
+        '<summary class="done-board-summary">' +
+          '<span class="done-board-summary-left">' +
+            '<span class="info-title" style="margin:0;">已完成</span>' +
+            '<span class="done-board-count">' + doneCount + '</span>' +
+          '</span>' +
+          '<span class="done-board-chevron" aria-hidden="true">▾</span>' +
+        '</summary>' +
+        '<div class="detail-subtitle done-board-hint">按 ↩ 可放回待辦</div>' +
         '<div id="doneBoard" class="done-board">' +
           items.slice(0, DONE_BOARD_LIMIT).map(function(item) {
             return '<div class="done-row is-' + item.status + '">' +
@@ -1509,7 +1515,7 @@ var APP_VERSION = '1.59';
                 DONE_BOARD_LIMIT + ' 件。</div>'
             : '') +
         '</div>' +
-      '</section>';
+      '</details>';
   }
 
   // 手帳卡片上的「下回要做什麼」。這是使用者最需要一眼看到的東西，
@@ -1592,10 +1598,12 @@ var APP_VERSION = '1.59';
         // 只重畫有變的那一塊。整頁重來會閃，而且會把捲動位置弄掉。
         var board = document.getElementById('nextActionBoard');
         if (board) board.innerHTML = renderNextActionBoard();
+        refreshHandbookTodoCount();
 
         // 待辦少一件、已完成多一件，兩塊都要跟著動。
         var doneSlot = document.getElementById('doneBoardSlot');
         if (doneSlot) doneSlot.innerHTML = renderDoneBoard();
+        refreshHandbookTodoCount();
 
         // 人在某個人的手帳頁按的話，那一則也要跟著更新。
         if (document.getElementById('followupBox') && state.currentPersonDetailId) {
@@ -2938,6 +2946,7 @@ var APP_VERSION = '1.59';
     if (board) board.innerHTML = renderNextActionBoard();
     var doneSlot = document.getElementById('doneBoardSlot');
     if (doneSlot) doneSlot.innerHTML = renderDoneBoard();
+    refreshHandbookTodoCount();
 
     // 人員頁的「排定的行程」也是從這個 bundle 來的。
     // 剛排完一件事就回到人員頁時，bundle 還在路上，
@@ -5802,38 +5811,74 @@ var APP_VERSION = '1.59';
     });
   }
 
-  function renderHandbookPage() {
+  function refreshHandbookTodoCount() {
+    var badge = document.getElementById('handbookTodoCount');
+    if (!badge) return;
+    var count = countNextActions();
+    badge.textContent = count > 0 ? String(count) : '';
+    badge.hidden = count <= 0;
+  }
+
+  function setHandbookSectionTab(tab) {
+    state.handbookSectionTab = tab === 'timeline' ? 'timeline' : 'todo';
+    var toolbar = document.getElementById('handbookToolbar');
+    if (toolbar) {
+      toolbar.querySelectorAll('.handbook-tab-btn').forEach(function(btn) {
+        btn.classList.toggle('active', btn.getAttribute('data-tab') === state.handbookSectionTab);
+      });
+    }
+    var body = document.getElementById('handbookSectionBody');
+    if (body) body.innerHTML = renderHandbookSectionBody();
+    if (state.handbookSectionTab === 'timeline') loadHandbookTimeline();
+  }
+
+  function renderHandbookSectionBody() {
+    var tab = state.handbookSectionTab === 'timeline' ? 'timeline' : 'todo';
+    if (tab === 'timeline') {
+      return '' +
+        '<section class="handbook-search-bar">' +
+          '<input class="search-input" type="search" value="' + escapeHtml(state.handbookTimelineQuery || '') + '" placeholder="搜尋姓名、內容、跟進方式…" oninput="handleHandbookTimelineSearch(this.value)">' +
+        '</section>' +
+        '<section id="handbookTimelineBox" class="journal-list">' +
+          renderHandbookTimelineList() +
+        '</section>';
+    }
+
+    return '' +
+      '<section class="info-card next-action-section">' +
+        '<div class="info-title">下回要做的事</div>' +
+        '<div id="nextActionBoard">' + renderNextActionBoard() + '</div>' +
+      '</section>' +
+      '<div id="doneBoardSlot">' + renderDoneBoard() + '</div>';
+  }
+
+  function renderHandbookPage(tab) {
+    if (tab === 'todo' || tab === 'timeline') {
+      state.handbookSectionTab = tab;
+    }
+    var activeTab = state.handbookSectionTab === 'timeline' ? 'timeline' : 'todo';
+    var todoCount = countNextActions();
     recordView('renderHandbookPage', []);
     document.getElementById('app').innerHTML =
       '<main class="app-shell">' +
         renderTopBar('手帳') +
 
-        '<section class="detail-title-card">' +
-          '<div class="detail-name">手帳</div>' +
-          '<div class="detail-subtitle">所有人的跟進紀錄，依日期由新到舊排列。</div>' +
-          '<button type="button" class="btn primary" onclick="openHandbookPersonPicker()">＋ 新增手帳</button>' +
+        '<section id="handbookToolbar" class="handbook-toolbar">' +
+          '<div class="handbook-tabs" role="tablist" aria-label="手帳檢視切換">' +
+            '<button type="button" class="handbook-tab-btn' + (activeTab === 'todo' ? ' active' : '') + '" data-tab="todo" onclick="setHandbookSectionTab(\'todo\')">' +
+              '待辦' +
+              '<span id="handbookTodoCount" class="handbook-tab-badge"' + (todoCount > 0 ? '' : ' hidden') + '>' + (todoCount > 0 ? todoCount : '') + '</span>' +
+            '</button>' +
+            '<button type="button" class="handbook-tab-btn' + (activeTab === 'timeline' ? ' active' : '') + '" data-tab="timeline" onclick="setHandbookSectionTab(\'timeline\')">全部紀錄</button>' +
+          '</div>' +
+          '<button type="button" class="btn primary handbook-add-btn" onclick="openHandbookPersonPicker()">＋ 新增</button>' +
         '</section>' +
 
         renderVoiceCaptureCard() +
 
-        // 使用者要的是「一眼看到每個人下回要做什麼」，所以放在搜尋框上面。
-        // 放在時間軸下面的話，要捲過幾十則紀錄才看得到，等於沒有。
-        '<section class="info-card next-action-section">' +
-          '<div class="info-title">下回要做的事</div>' +
-          '<div class="detail-subtitle">每個人最新記下的那一件。點一下開那個人。</div>' +
-          '<div id="nextActionBoard">' + renderNextActionBoard() + '</div>' +
-        '</section>' +
-
-        // 待辦與已完成是一對，擺在一起才看得出「做掉了多少」。
-        '<div id="doneBoardSlot">' + renderDoneBoard() + '</div>' +
-
-        '<section class="settings-card">' +
-          '<input class="search-input" type="search" value="' + escapeHtml(state.handbookTimelineQuery || '') + '" placeholder="搜尋姓名、內容、跟進方式…" oninput="handleHandbookTimelineSearch(this.value)">' +
-        '</section>' +
-
-        '<section id="handbookTimelineBox" class="journal-list">' +
-          renderHandbookTimelineList() +
-        '</section>' +
+        '<div id="handbookSectionBody">' +
+          renderHandbookSectionBody() +
+        '</div>' +
 
         renderBottomNav('handbook') +
       '</main>';
@@ -5936,25 +5981,26 @@ var APP_VERSION = '1.59';
       return person.personId === item.personId;
     });
     var ownerName = owner ? owner.name : (item.name || '未命名');
+    var tagsHtml =
+      (item.resultStatus ? '<span class="tag blue">' + escapeHtml(item.resultStatus) + '</span>' : '') +
+      (item.nextDate ? '<span class="tag yellow">下次：' + escapeHtml(item.nextDate + (item.nextTime ? ' ' + item.nextTime : '')) + '</span>' : '') +
+      (item.calendarEventId ? '<span class="tag green">已加日曆</span>' : '');
 
     return '' +
-      '<div class="followup-item journal-entry">' +
-        '<div class="settings-name">' + escapeHtml(item.followupDate || '未填日期') + '｜' + escapeHtml(item.method || '跟進') + '</div>' +
-        '<div class="journal-source">' + renderPersonInlineLink(item.personId, ownerName) + ' 的手帳</div>' +
-        '<div class="note-box journal-content">' + renderTaggedText(item.content || '') + '</div>' +
-        // 手帳頁是你一次掃過所有人的地方，「下回要做」最該在這裡看得到。
-        // 個人頁那條本來就有，就這裡漏了。
+      '<div class="followup-item journal-entry is-slim">' +
+        '<div class="journal-head">' +
+          '<div class="journal-head-main">' +
+            renderPersonInlineLink(item.personId, ownerName) +
+            '<span class="journal-meta">' + escapeHtml(item.followupDate || '未填日期') + ' · ' + escapeHtml(item.method || '跟進') + '</span>' +
+          '</div>' +
+          '<div class="journal-mini-actions">' +
+            '<button type="button" class="journal-mini-btn" onclick="renderFollowupForm(\'' + escapeJs(item.personId) + '\',\'' + escapeJs(item.followupId) + '\')">編輯</button>' +
+            '<button type="button" class="journal-mini-btn is-danger" onclick="deleteFollowupFromItem(\'' + escapeJs(item.followupId) + '\',\'' + escapeJs(item.personId) + '\')">刪除</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="journal-content-body">' + renderTaggedText(item.content || '') + '</div>' +
         renderNextActionLine(item) +
-        '<div class="tag-row">' +
-          (item.resultStatus ? '<span class="tag blue">' + escapeHtml(item.resultStatus) + '</span>' : '') +
-          (item.nextDate ? '<span class="tag yellow">下次：' + escapeHtml(item.nextDate + (item.nextTime ? ' ' + item.nextTime : '')) + '</span>' : '') +
-          (item.calendarEventId ? '<span class="tag green">已加日曆</span>' : '') +
-        '</div>' +
-        '<div class="card-actions journal-actions">' +
-          '<button type="button" class="btn secondary" onclick="openPersonHandbook(\'' + escapeJs(item.personId) + '\')">查看此人手帳</button>' +
-          '<button type="button" class="btn secondary" onclick="renderFollowupForm(\'' + escapeJs(item.personId) + '\',\'' + escapeJs(item.followupId) + '\')">編輯</button>' +
-          '<button type="button" class="btn danger" onclick="deleteFollowupFromItem(\'' + escapeJs(item.followupId) + '\',\'' + escapeJs(item.personId) + '\')">刪除</button>' +
-        '</div>' +
+        (tagsHtml ? '<div class="tag-row">' + tagsHtml + '</div>' : '') +
       '</div>';
   }
 
@@ -9097,6 +9143,7 @@ var APP_VERSION = '1.59';
         showToast('已存入跟進手帳');
         var board = document.getElementById('nextActionBoard');
         if (board) board.innerHTML = renderNextActionBoard();
+        refreshHandbookTodoCount();
       })
       .withFailureHandler(handleActionError)
       .saveFollowupForWeb({

@@ -5340,3 +5340,188 @@
     grid-template-columns: 1fr 1fr;
     gap: 8px;
   }
+
+  /* ───────── 手帳頁瘦身：精簡工具列、折疊已完成、極簡時間軸卡片 ───────── */
+  .handbook-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin: 4px 0 12px;
+  }
+
+  .handbook-tabs {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px;
+    border-radius: 999px;
+    background: #EDE8E0;
+  }
+
+  .handbook-tab-btn {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 800;
+    padding: 7px 14px;
+    border-radius: 999px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    transition: background 0.16s ease, color 0.16s ease;
+  }
+
+  .handbook-tab-btn.active {
+    background: var(--deep-green);
+    color: #fff;
+    box-shadow: 0 2px 8px rgba(82, 101, 80, 0.22);
+  }
+
+  .handbook-tab-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 900;
+    background: rgba(82, 101, 80, 0.14);
+    color: var(--deep-green);
+  }
+
+  .handbook-tab-btn.active .handbook-tab-badge {
+    background: rgba(255, 255, 255, 0.22);
+    color: #fff;
+  }
+
+  .handbook-add-btn {
+    flex: 0 0 auto;
+    width: auto !important;
+    padding: 9px 14px !important;
+    min-height: 40px;
+    border-radius: 999px !important;
+    font-size: 13.5px !important;
+    font-weight: 800;
+    white-space: nowrap;
+  }
+
+  .handbook-search-bar {
+    margin: 0 0 12px;
+  }
+
+  .done-board-summary {
+    list-style: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    cursor: pointer;
+    user-select: none;
+    min-height: 28px;
+  }
+
+  .done-board-summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .done-board-summary-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .done-board-chevron {
+    color: var(--muted);
+    font-size: 14px;
+    font-weight: 800;
+    transition: transform 0.18s ease;
+  }
+
+  details.done-board-section[open] .done-board-chevron {
+    transform: rotate(180deg);
+  }
+
+  .done-board-hint {
+    margin: 6px 0 10px;
+  }
+
+  .journal-entry.is-slim {
+    padding: 14px 16px;
+  }
+
+  .journal-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 8px;
+  }
+
+  .journal-head-main {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 8px;
+    min-width: 0;
+  }
+
+  .journal-head-main .person-inline-link {
+    font-size: 15.5px;
+    font-weight: 900;
+    color: var(--deep-green);
+  }
+
+  .journal-meta {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  .journal-mini-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: 0 0 auto;
+  }
+
+  .journal-mini-btn {
+    border: 0;
+    background: #F2EEE7;
+    color: #544A40;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 800;
+    padding: 5px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+    min-height: 30px;
+  }
+
+  .journal-mini-btn.is-danger {
+    background: #F6E9E7;
+    color: #9A4A42;
+  }
+
+  .journal-content-body {
+    font-size: 14.5px;
+    line-height: 1.65;
+    color: var(--text);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .journal-entry.is-slim .next-action-line {
+    margin-top: 10px;
+  }
+
+  .journal-entry.is-slim .tag-row {
+    margin-top: 10px;
+  }
