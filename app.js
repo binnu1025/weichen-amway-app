@@ -1,4 +1,4 @@
-var APP_VERSION = '1.61';
+var APP_VERSION = '1.62';
 
   // 組織圖縮放範圍：下限要夠小，手機才塞得下整棵樹。
   // 展開／收合造成重建時，用它把捲動位置原封不動放回去。
@@ -10931,13 +10931,13 @@ var APP_VERSION = '1.61';
       '<button type="button" class="btn secondary mini" onclick="closeReminderEditor()">返回結果</button>' +
       '<div id="reminderEditor"><section class="reminder-section gratitude"><div class="reminder-section-head"><span class="reminder-number">01</span><h3>今天，值得感恩的事</h3></div>'+reminderTextArea('gratitude','記住那些微小而美好的時刻','今天有什麼人、什麼事，讓你心裡暖暖的？')+'</section>'+
       '<section class="reminder-section"><div class="reminder-section-head"><span class="reminder-number">02</span><h3>我今天完成了</h3></div><p class="reminder-help">昨日計畫會帶到這裡，完成後打個勾。</p><div class="reminder-today">'+(c.today||[]).map(function(t,i){var st=reminderStatusOf(t);return '<div class="reminder-today-item'+(st?' is-'+st:'')+'"><div class="reminder-today-text"><b>'+escapeHtml(t.time||'彈性安排')+'</b>'+escapeHtml((t.tentative?'待確認 · ':'')+t.text)+'</div><div class="reminder-status-row"><label class="reminder-radio done"><input type="radio" name="today-'+i+'" data-today-status="'+i+'" value="done" '+(st==='done'?'checked':'')+'>完成</label><label class="reminder-radio undone"><input type="radio" name="today-'+i+'" data-today-status="'+i+'" value="undone" '+(st==='undone'?'checked':'')+'>未完成</label></div><input class="reminder-note" aria-label="備註" data-today-note="'+i+'" value="'+escapeHtml(t.note||'')+'" placeholder="想備註什麼？沒完成的原因、進行到哪裡…"></div>';}).join('')+'</div>'+reminderTextArea('completed','還完成了哪些事？','記下今天的進步，一件也很值得。')+'</section>'+
-      '<section class="reminder-section"><div class="reminder-section-head"><span class="reminder-number">03</span><h3>明天，我一定要做</h3></div><p class="reminder-help">安排一點方向，也留一點彈性。</p><div class="reminder-plans">'+(c.tasks||[]).map(renderReminderTask).join('')+'</div><button type="button" class="reminder-add" onclick="addReminderTask()">＋ 加一件明日計畫</button></section>'+
+      '<section class="reminder-section"><div class="reminder-section-head"><span class="reminder-number">03</span><h3>明天，我一定要做</h3></div><p class="reminder-help">儲存時會自動同步到 Google 日曆（有填時間 1 小時、未設時間為全天）。</p><div class="reminder-plans">'+(c.tasks||[]).map(renderReminderTask).join('')+'</div><button type="button" class="reminder-add" onclick="addReminderTask()">＋ 加一件明日計畫</button></section>'+
       '<section class="reminder-section reminder-goals"><div class="reminder-section-head"><span class="reminder-number">04</span><h3>每天醒來，記得我的目標</h3></div>'+reminderTextArea('goals','讓每一天，都朝想去的方向靠近','一行一個目標，新的一天會自動帶入。')+'</section></div>'+
       '<div class="reminder-footer"><span id="reminderSaveState">'+(c.updatedAt?'已載入 · 編輯後請儲存':'寫下今天的第一筆紀錄')+'</span><div><button class="btn secondary" onclick="copyReminderCard()">複製文字</button><button id="reminderSaveButton" class="btn primary" onclick="saveReminderCard()">儲存叮嚀卡</button></div></div><div id="reminderWarnings" role="status"></div>'+renderBottomNav('reminder')+'</main>';
   }
   function renderReminderTask(t,i,all) {
     var total=(all||[]).length||1;
-    return '<div class="reminder-plan"><div class="reminder-plan-top"><span>PLAN '+String(i+1).padStart(2,'0')+'</span><div class="reminder-plan-tools"><button type="button" aria-label="往上移" class="reminder-move" onclick="moveReminderTask('+i+',-1)"'+(i===0?' disabled':'')+'>↑</button><button type="button" aria-label="往下移" class="reminder-move" onclick="moveReminderTask('+i+',1)"'+(i===total-1?' disabled':'')+'>↓</button><button type="button" aria-label="移除計畫" class="reminder-remove" onclick="removeReminderTask('+i+')">移除</button></div></div><input aria-label="計畫內容" data-task-index="'+i+'" data-task-field="text" value="'+escapeHtml(t.text||'')+'" placeholder="明天想完成什麼？"><div class="reminder-plan-options"><label>時間（可不填）<input type="hidden" data-task-index="'+i+'" data-task-field="time" value="'+escapeHtml(t.time||'')+'"><button type="button" class="time-button'+(t.time?' has-value':'')+'" aria-label="選擇開始時間" onclick="openClockPicker(this)">'+escapeHtml(t.time||'未設定')+'<span class="time-button-icon" aria-hidden="true">🕐</span></button></label><label class="reminder-tentative"><input type="checkbox" data-task-index="'+i+'" data-task-field="tentative" '+(t.tentative?'checked':'')+'>待確認</label></div></div>';
+    return '<div class="reminder-plan"><div class="reminder-plan-top"><span class="reminder-plan-label">PLAN '+String(i+1).padStart(2,'0')+(t.calendarEventId?'<span class="reminder-cal-badge">📅 已同步</span>':'')+'</span><div class="reminder-plan-tools"><button type="button" aria-label="往上移" class="reminder-move" onclick="moveReminderTask('+i+',-1)"'+(i===0?' disabled':'')+'>↑</button><button type="button" aria-label="往下移" class="reminder-move" onclick="moveReminderTask('+i+',1)"'+(i===total-1?' disabled':'')+'>↓</button><button type="button" aria-label="移除計畫" class="reminder-remove" onclick="removeReminderTask('+i+')">移除</button></div></div><input aria-label="計畫內容" data-task-index="'+i+'" data-task-field="text" value="'+escapeHtml(t.text||'')+'" placeholder="明天想完成什麼？"><div class="reminder-plan-options"><label>時間（可不填）<input type="hidden" data-task-index="'+i+'" data-task-field="time" value="'+escapeHtml(t.time||'')+'"><button type="button" class="time-button'+(t.time?' has-value':'')+'" aria-label="選擇開始時間" onclick="openClockPicker(this)">'+escapeHtml(t.time||'未設定')+'<span class="time-button-icon" aria-hidden="true">🕐</span></button></label><label class="reminder-tentative"><input type="checkbox" data-task-index="'+i+'" data-task-field="tentative" '+(t.tentative?'checked':'')+'>待確認</label></div></div>';
   }
   document.addEventListener('input',function(event){
     var el=event.target;if(!reminderCard || !el.closest('#reminderEditor') || reminderBusy)return;
@@ -11133,7 +11133,14 @@ var APP_VERSION = '1.61';
       if(reminderMonthCache[date.slice(0,7)])reminderMonthCache[date.slice(0,7)].cards[date]=JSON.parse(JSON.stringify(result.card));
       try{localStorage.removeItem(reminderKey(date));}catch(e){}
       if(document.querySelector('.reminder-shell'))drawReminderCard();
-      showToast('叮嚀卡已儲存');
+      var sync = result && result.calendarSync;
+      if (sync && sync.warnings && sync.warnings.length) {
+        showToast('叮嚀卡已儲存（部分日曆同步異常）');
+      } else if (sync && (sync.created || sync.updated || sync.deleted)) {
+        showToast('叮嚀卡已儲存並同步 Google 日曆');
+      } else {
+        showToast('叮嚀卡已儲存');
+      }
     }).withFailureHandler(function(error){reminderBusy=false;if(document.querySelector('.reminder-shell'))drawReminderEditor();reminderDraft();showAlert(error.message||String(error));}).saveReminderCardForWeb(reminderCard);
   }
   function reminderPlainText(){
