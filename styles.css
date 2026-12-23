@@ -5525,3 +5525,163 @@
   .journal-entry.is-slim .tag-row {
     margin-top: 10px;
   }
+
+  /* ───────── 名單等級（ABC 列名單）徽章、篩選列與單選膠囊 ───────── */
+  .abc-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    height: 22px;
+    padding: 0 6px;
+    margin-right: 6px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 900;
+    line-height: 1;
+    vertical-align: middle;
+    letter-spacing: 0.02em;
+  }
+
+  .abc-badge.is-a {
+    background: #F4E3C1;
+    color: #7D5314;
+    border: 1px solid #E5C88E;
+  }
+
+  .abc-badge.is-b {
+    background: #DFEBE0;
+    color: #355635;
+    border: 1px solid #C2D9C4;
+  }
+
+  .abc-badge.is-c {
+    background: #ECE8E1;
+    color: #655E55;
+    border: 1px solid #D8D1C6;
+  }
+
+  .abc-filter-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 12px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  .abc-filter-bar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .abc-filter-label {
+    flex: 0 0 auto;
+    font-size: 12px;
+    font-weight: 800;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  .abc-filter-pills {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: nowrap;
+  }
+
+  .abc-chip {
+    border: 1px solid #E2DBD0;
+    background: #FAF8F4;
+    color: #5E574E;
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 800;
+    padding: 5px 11px;
+    border-radius: 999px;
+    cursor: pointer;
+    white-space: nowrap;
+    min-height: 32px;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  }
+
+  .abc-chip.active {
+    background: var(--deep-green);
+    border-color: var(--deep-green);
+    color: #fff;
+  }
+
+  .abc-chip.is-a.active {
+    background: #B9832B;
+    border-color: #B9832B;
+    color: #fff;
+  }
+
+  .abc-chip.is-b.active {
+    background: #526550;
+    border-color: #526550;
+    color: #fff;
+  }
+
+  .abc-chip.is-c.active {
+    background: #7A7268;
+    border-color: #7A7268;
+    color: #fff;
+  }
+
+  .abc-radio-group {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 4px;
+  }
+
+  .abc-radio-pill {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    margin: 0;
+  }
+
+  .abc-radio-pill input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .abc-radio-pill span {
+    width: 100%;
+    text-align: center;
+    padding: 9px 6px;
+    border-radius: 12px;
+    border: 1.5px solid #E2DBD0;
+    background: #FAF8F4;
+    color: #5E574E;
+    font-size: 13.5px;
+    font-weight: 800;
+    transition: all 0.15s ease;
+  }
+
+  .abc-radio-pill input:checked + span {
+    background: var(--deep-green);
+    border-color: var(--deep-green);
+    color: #fff;
+    box-shadow: 0 2px 8px rgba(82, 101, 80, 0.2);
+  }
+
+  .abc-radio-pill.is-a input:checked + span {
+    background: #B9832B;
+    border-color: #B9832B;
+  }
+
+  .abc-radio-pill.is-b input:checked + span {
+    background: #526550;
+    border-color: #526550;
+  }
+
+  .abc-radio-pill.is-c input:checked + span {
+    background: #7A7268;
+    border-color: #7A7268;
+  }

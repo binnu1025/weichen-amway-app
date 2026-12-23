@@ -1,4 +1,4 @@
-var APP_VERSION = '1.60';
+var APP_VERSION = '1.61';
 
   // 組織圖縮放範圍：下限要夠小，手機才塞得下整棵樹。
   // 展開／收合造成重建時，用它把捲動位置原封不動放回去。
@@ -33,6 +33,7 @@ var APP_VERSION = '1.60';
     query: '',
     filter: '全部',
     identityFilter: '全部',
+    abcFilter: '全部',
     waterFilter: '全部',
     mapMode: '整合',
     mapSearchQuery: '',
@@ -104,7 +105,7 @@ var APP_VERSION = '1.60';
   var viewRestoreToken = 0;
   var restoringScroll = false;
   var skipEditorHistoryPop = false;
-  var viewStateKeys = ['query','filter','identityFilter','personSort','personListLimit','waterFilter','mapMode','mapSearchQuery','personDetailTab','handbookTab','handbookSectionTab','handbookTimelineQuery','longMonth','longDay','longTab','longCustomerFilter'];
+  var viewStateKeys = ['query','filter','identityFilter','abcFilter','personSort','personListLimit','waterFilter','mapMode','mapSearchQuery','personDetailTab','handbookTab','handbookSectionTab','handbookTimelineQuery','longMonth','longDay','longTab','longCustomerFilter'];
 
   function viewKey(entry) { return entry.name + ':' + JSON.stringify(entry.args || []); }
   function rememberView() {
@@ -1254,6 +1255,7 @@ var APP_VERSION = '1.60';
           '</div>' +
 
           renderPersonFilterChips() +
+          renderAbcFilterBar() +
           renderSummary(getSummary()) +
         '</section>' +
 
@@ -1750,6 +1752,7 @@ var APP_VERSION = '1.60';
         '</div>' +
         '<div class="batch-bar-actions">' +
           '<button type="button" class="btn secondary" ' + (count ? '' : 'disabled ') + 'onclick="openBatchEditor(\'identity\')">改身分</button>' +
+          '<button type="button" class="btn secondary" ' + (count ? '' : 'disabled ') + 'onclick="openBatchEditor(\'abc\')">設等級</button>' +
           '<button type="button" class="btn secondary" ' + (count ? '' : 'disabled ') + 'onclick="openBatchEditor(\'add\')">加標籤</button>' +
           '<button type="button" class="btn secondary" ' + (count ? '' : 'disabled ') + 'onclick="openBatchEditor(\'remove\')">移除標籤</button>' +
         '</div>' +
@@ -1770,6 +1773,8 @@ var APP_VERSION = '1.60';
 
     if (mode === 'identity') {
       options = (state.options.identityTypes || []).slice();
+    } else if (mode === 'abc') {
+      options = ['A 級', 'B 級', 'C 級', '清除等級'];
     } else if (mode === 'remove') {
       // 只列出選到的人身上真的有的標籤，免得按了沒反應。
       var used = {};
@@ -1791,6 +1796,7 @@ var APP_VERSION = '1.60';
 
     var titles = {
       identity: '把這 ' + ids.length + ' 位的身分改成：',
+      abc: '把這 ' + ids.length + ' 位的名單等級設為：',
       add: '幫這 ' + ids.length + ' 位加上標籤：',
       remove: '從這 ' + ids.length + ' 位身上移除標籤：'
     };
@@ -1932,6 +1938,11 @@ var APP_VERSION = '1.60';
     if (mode === 'identity') {
       changes.identityType = choice;
       verb = '身分改成「' + choice + '」';
+    } else if (mode === 'abc') {
+      var gradeMap = { 'A 級': 'A', 'B 級': 'B', 'C 級': 'C', '清除等級': '' };
+      var mapped = Object.prototype.hasOwnProperty.call(gradeMap, choice) ? gradeMap[choice] : '';
+      changes.abcGrade = mapped;
+      verb = mapped ? '名單等級設為「' + mapped + ' 級」' : '清除名單等級';
     } else if (mode === 'add') {
       changes.addCategories = [choice];
       verb = '加上標籤「' + choice + '」';
@@ -1959,6 +1970,7 @@ var APP_VERSION = '1.60';
   function renderPersonSortSelect() {
     var options = [
       { key: 'default', label: '預設順序' },
+      { key: 'abc', label: '依 ABC 等級' },
       { key: 'name', label: '姓名' },
       { key: 'sponsor', label: '推薦人' },
       { key: 'updated', label: '最近更新' },
@@ -1987,7 +1999,15 @@ var APP_VERSION = '1.60';
 
     var sorted = people.slice();
 
-    if (sort === 'name') {
+    if (sort === 'abc') {
+      var rank = { A: 1, B: 2, C: 3 };
+      sorted.sort(function(a, b) {
+        var ra = rank[String(a.abcGrade || '').trim().toUpperCase()] || 9;
+        var rb = rank[String(b.abcGrade || '').trim().toUpperCase()] || 9;
+        if (ra !== rb) return ra - rb;
+        return String(a.name || '').localeCompare(String(b.name || ''), 'zh-Hant');
+      });
+    } else if (sort === 'name') {
       sorted.sort(function(a, b) {
         return String(a.name || '').localeCompare(String(b.name || ''), 'zh-Hant');
       });
@@ -2164,6 +2184,53 @@ var APP_VERSION = '1.60';
       '</div>';
   }
 
+  function renderAbcBadge(grade) {
+    var g = String(grade || '').trim().toUpperCase();
+    if (g !== 'A' && g !== 'B' && g !== 'C') return '';
+    return '<span class="abc-badge is-' + g.toLowerCase() + '" title="名單等級 ' + g + ' 級">' + g + '</span>';
+  }
+
+  function setAbcFilter(value) {
+    var target = value || '全部';
+    if (target !== '全部' && state.abcFilter === target) {
+      state.abcFilter = '全部';
+    } else {
+      state.abcFilter = target;
+    }
+    state.personListLimit = PERSON_PAGE_SIZE;
+    var bar = document.getElementById('abcFilterBar');
+    if (bar) bar.outerHTML = renderAbcFilterBar();
+    refreshPersonList();
+    if (state.batchMode && typeof refreshBatchBar === 'function') refreshBatchBar();
+  }
+
+  function renderAbcFilterBar() {
+    var counts = { A: 0, B: 0, C: 0, none: 0 };
+    (state.people || []).forEach(function(p) {
+      var g = String(p.abcGrade || '').trim().toUpperCase();
+      if (g === 'A' || g === 'B' || g === 'C') counts[g] += 1;
+      else counts.none += 1;
+    });
+    var active = state.abcFilter || '全部';
+    var items = [
+      { key: '全部', label: '全部', cls: '' },
+      { key: 'A', label: 'A 級' + (counts.A ? ' ' + counts.A : ''), cls: ' is-a' },
+      { key: 'B', label: 'B 級' + (counts.B ? ' ' + counts.B : ''), cls: ' is-b' },
+      { key: 'C', label: 'C 級' + (counts.C ? ' ' + counts.C : ''), cls: ' is-c' },
+      { key: '未分級', label: '未分級', cls: '' }
+    ];
+    return '<div id="abcFilterBar" class="abc-filter-bar">' +
+      '<span class="abc-filter-label">名單等級</span>' +
+      '<div class="abc-filter-pills">' +
+        items.map(function(item) {
+          return '<button type="button" class="abc-chip' + item.cls + (active === item.key ? ' active' : '') + '" onclick="setAbcFilter(\'' + escapeJs(item.key) + '\')">' +
+            escapeHtml(item.label) +
+          '</button>';
+        }).join('') +
+      '</div>' +
+    '</div>';
+  }
+
   function renderPersonFilterChips() {
     var filters = ['全部'].concat(state.options.personCategories || []);
 
@@ -2191,6 +2258,7 @@ var APP_VERSION = '1.60';
         (batch ? ' id="personCard-' + escapeHtml(person.personId) + '" onclick="togglePersonPick(\'' + escapeJs(person.personId) + '\')"' : '') + '>' +
         (batch ? '<span class="person-pick" aria-hidden="true">' + (picked ? '✓' : '') + '</span>' : '') +
         '<div class="person-name">' +
+          renderAbcBadge(person.abcGrade) +
           (batch
             ? highlightMatch(person.name || '未命名')
             : renderPersonInlineLink(person.personId, person.name, highlightMatch(person.name || '未命名'))) +
@@ -2247,7 +2315,7 @@ var APP_VERSION = '1.60';
 
         '<section class="detail-title-card has-ai-copy">' +
           '<div class="detail-title-main">' +
-            '<div class="detail-name">' + escapeHtml(person.name) + '</div>' +
+            '<div class="detail-name">' + renderAbcBadge(person.abcGrade) + escapeHtml(person.name) + '</div>' +
             '<div class="detail-subtitle">' +
               escapeHtml(amwayDisplay) + '｜' + escapeHtml(person.identityType || '未分類') + '｜' + renderPersonActivity(person) +
             '</div>' +
@@ -2577,6 +2645,7 @@ var APP_VERSION = '1.60';
           infoRow('安麗編號', amwayDisplay) +
           infoRow('電話', person.phone) +
           infoRow('身分', person.identityType) +
+          infoRow('名單等級', person.abcGrade ? renderAbcBadge(person.abcGrade) + ' ' + escapeHtml(person.abcGrade) + ' 級名單' : '未分級', Boolean(person.abcGrade)) +
           infoRow('最近聯絡', renderPersonActivityDetail(person), true) +
           infoRow('個人分類', categories.length ? categories.join('、') : '') +
         '</section>' +
@@ -3787,6 +3856,7 @@ var APP_VERSION = '1.60';
 
           '<div class="form-section-title">身分狀態</div>' +
           selectField('身分', 'identityType', person.identityType, state.options.identityTypes) +
+          abcGradeField(person.abcGrade) +
 
           '<div class="form-section-title">個人分類</div>' +
           categoryCheckboxes(person.categories) +
@@ -3849,6 +3919,29 @@ var APP_VERSION = '1.60';
     }, { danger: true, confirmText: '刪除' });
   }
 
+  function abcGradeField(currentValue) {
+    var current = String(currentValue || '').trim().toUpperCase();
+    var choices = [
+      { value: '', label: '未分級', cls: '' },
+      { value: 'A', label: 'A 級', cls: ' is-a' },
+      { value: 'B', label: 'B 級', cls: ' is-b' },
+      { value: 'C', label: 'C 級', cls: ' is-c' }
+    ];
+    return '' +
+      '<div class="field">' +
+        '<label>名單等級（ABC 列名單）</label>' +
+        '<div class="abc-radio-group">' +
+          choices.map(function(item) {
+            var checked = current === item.value ? ' checked' : '';
+            return '<label class="abc-radio-pill' + item.cls + '">' +
+              '<input type="radio" name="abcGrade" value="' + escapeHtml(item.value) + '"' + checked + '>' +
+              '<span>' + escapeHtml(item.label) + '</span>' +
+            '</label>';
+          }).join('') +
+        '</div>' +
+      '</div>';
+  }
+
   function submitPersonForm(event) {
     event.preventDefault();
 
@@ -3864,6 +3957,7 @@ var APP_VERSION = '1.60';
       name: data.get('name') || '',
       phone: data.get('phone') || '',
       identityType: data.get('identityType') || '',
+      abcGrade: data.get('abcGrade') || '',
       // 狀態欄已移除；不送這個欄位，後端會保留既有的舊值。
       sponsorId: data.get('sponsorId') || '',
       joinedDate: data.get('joinedDate') || '',
@@ -10090,6 +10184,10 @@ var APP_VERSION = '1.60';
       var categories = splitCategories(person.categories);
       var matchFilter = state.filter === '全部' || categories.indexOf(state.filter) !== -1;
       var matchIdentity = !state.identityFilter || state.identityFilter === '全部' || person.identityType === state.identityFilter;
+      var grade = String(person.abcGrade || '').trim().toUpperCase();
+      var matchAbc = !state.abcFilter || state.abcFilter === '全部'
+        ? true
+        : (state.abcFilter === '未分級' ? !grade : grade === state.abcFilter);
 
       var searchTarget = [
         person.name,
@@ -10098,12 +10196,13 @@ var APP_VERSION = '1.60';
         person.phone,
         person.sponsorName,
         person.address,
-        person.categories
+        person.categories,
+        grade ? (grade + '級 ' + grade + '名單') : ''
       ].map(normalizeText).join(' ');
 
       var matchQuery = !query || searchTarget.indexOf(query) !== -1;
 
-      return matchFilter && matchIdentity && matchQuery;
+      return matchFilter && matchIdentity && matchAbc && matchQuery;
     });
   }
 
@@ -10153,7 +10252,8 @@ var APP_VERSION = '1.60';
       address: '',
       note: '',
       orgLevel: '',
-      categories: ''
+      categories: '',
+      abcGrade: ''
     };
   }
 
