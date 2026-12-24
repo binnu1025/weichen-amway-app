@@ -73,27 +73,57 @@
   }
 
   function parseTreeDoc(doc, pageUrl) {
-    var rows = Array.prototype.slice.call(doc.querySelectorAll('table.table__list tbody > tr.item-section'));
+    var rows = Array.prototype.slice.call(doc.querySelectorAll('main table tr'));
+    if (!rows.length) rows = Array.prototype.slice.call(doc.querySelectorAll('table tr'));
     var foldLinks = [];
     var detailTargets = [];
-    rows.forEach(function (tr) {
+    var isRoot = /sopall\.aspx/i.test(pageUrl || '');
+
+    for (var i = 1; i < rows.length; i += 1) {
+      var tr = rows[i];
       var tds = tr.querySelectorAll('td');
-      if (tds.length < 7) return;
-      var foldA = tds[0].querySelector('a.function__btn--fold[href]');
-      if (foldA && !foldA.classList.contains('function__btn--order') && !foldA.classList.contains('function__btn--disabled')) {
-        foldLinks.push(absUrl(foldA.getAttribute('href')));
+      if (tds.length < 5) continue;
+
+      // Row 1 is the top summary row (e.g. 陳緯宸 86 0 34), not a single distributor's direct list.
+      if (i === 1) continue;
+
+      var links = Array.prototype.slice.call(tr.querySelectorAll('a[href]'));
+      var belowA = null;
+      var detailA = null;
+      for (var l = 0; l < links.length; l += 1) {
+        var h = links[l].getAttribute('href') || '';
+        if (!belowA && /below\.aspx/i.test(h)) belowA = links[l];
+        if (!detailA && /(?:self|below)-existing\.aspx/i.test(h)) detailA = links[l];
       }
-      var level = txt(tds[1]) || '1';
-      var name = txt(tds[2]);
-      var sales = Number(txt(tds[3]).replace(/[^0-9]/g, '')) || 0;
-      var selfCnt = Number(txt(tds[4]).replace(/[^0-9]/g, '')) || 0;
-      var potCnt = Number(txt(tds[5]).replace(/[^0-9]/g, '')) || 0;
-      var detailA = tds[6].querySelector('a.function__btn--right[href]');
+
+      // Row 2 on below.aspx links UP to parent; only follow child rows (i >= 3) downward.
+      if (i >= 3 && belowA) {
+        foldLinks.push(absUrl(belowA.getAttribute('href')));
+      }
+
+      var cellTexts = Array.prototype.slice.call(tds).map(function (td) { return txt(td); });
+      var nameIdx = -1;
+      for (var c = 0; c < cellTexts.length; c += 1) {
+        if (cellTexts[c] && /[^\d\s+＋\-－]/.test(cellTexts[c])) {
+          nameIdx = c;
+          break;
+        }
+      }
+      if (nameIdx < 0) continue;
+
+      var name = cellTexts[nameIdx];
+      var level = (nameIdx > 0 && /^\d+$/.test(cellTexts[nameIdx - 1]))
+        ? cellTexts[nameIdx - 1]
+        : (isRoot && i === 2 ? '1' : '');
+      var sales = Number((cellTexts[nameIdx + 1] || '').replace(/[^0-9]/g, '')) || 0;
+      var selfCnt = Number((cellTexts[nameIdx + 2] || '').replace(/[^0-9]/g, '')) || 0;
+      var potCnt = Number((cellTexts[nameIdx + 3] || '').replace(/[^0-9]/g, '')) || 0;
       var detailUrl = detailA ? absUrl(detailA.getAttribute('href')) : '';
-      if (detailUrl && (sales > 0 || potCnt > 0 || selfCnt > 0)) {
+
+      if (detailUrl && (sales > 0 || potCnt > 0)) {
         detailTargets.push({
           name: name,
-          level: level,
+          level: level || '1',
           sales: sales,
           selfCnt: selfCnt,
           potCnt: potCnt,
@@ -101,7 +131,7 @@
           distHash: paramOf(detailUrl, 'distNumber') || name
         });
       }
-    });
+    }
     return { foldLinks: foldLinks, detailTargets: detailTargets };
   }
 
@@ -204,12 +234,17 @@
     try {
       setMsg('步驟 1/3：正在掃描組織樹狀圖...');
       var visitedTrees = {};
-      var queue = [window.location.href];
+      var startUrl = window.location.href;
+      if (!/sopall\.aspx/i.test(startUrl)) {
+        var rootLink = document.querySelector('a[href*="sopall.aspx"]');
+        if (rootLink) startUrl = absUrl(rootLink.getAttribute('href'));
+      }
+      var queue = [startUrl];
       var targetMap = {};
 
       while (queue.length) {
         var url = queue.shift();
-        var key = paramOf(url, 'distNumber') || 'ROOT';
+        var key = /sopall\.aspx/i.test(url) ? 'ROOT' : (paramOf(url, 'distNumber') || url);
         if (visitedTrees[key]) continue;
         visitedTrees[key] = true;
 
@@ -246,6 +281,10 @@
         var potUrl = pt.detailUrl.replace(/-existing\.aspx/i, '-potential.aspx');
         var potDoc = await fetchDoc(potUrl);
         allPotentials = allPotentials.concat(parsePotentialDoc(potDoc, pt.name, pt.level));
+      }
+
+      if (!allOrders.length && !allPotentials.length) {
+        throw new Error('掃描完 ' + Object.keys(visitedTrees).length + ' 頁但未解析到明細（請確認目前停在「長客計畫－組織樹狀圖」）。');
       }
 
       setMsg('步驟 3/3：正在寫回 Google 試算表（訂單 ' + allOrders.length + ' 筆、潛力 ' + allPotentials.length + ' 筆）...');
