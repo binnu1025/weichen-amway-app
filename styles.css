@@ -3529,9 +3529,13 @@
   .batch-bar-links button {border:0;background:transparent;color:#7a8a73;font-size:13px;font-weight:600;padding:6px 8px;min-height:34px;cursor:pointer;text-decoration:underline;}
   .batch-bar-links .batch-bar-close {width:34px;padding:0;border-radius:50%;background:#f0f2ec;color:#5d6b57;font-size:21px;line-height:1;text-decoration:none;}
   .batch-bar-links .batch-bar-close:hover {background:#e3e8dd;}
-  .batch-bar-actions {display:grid;grid-template-columns:repeat(3,1fr);gap:8px;}
-  .batch-bar-actions.batch-bar-record {grid-template-columns:repeat(2,1fr);margin-top:8px;}
+  .batch-bar-actions {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;}
+  .batch-bar-actions.batch-bar-record {grid-template-columns:repeat(2,minmax(0,1fr));margin-top:8px;}
   .batch-bar-actions .btn {min-height:42px;padding:10px 4px;font-size:14px;}
+  @media (max-width: 400px) {
+    .batch-bar-actions {gap:5px;}
+    .batch-bar-actions .btn {padding:8px 2px;font-size:12.5px;}
+  }
   .batch-bar-actions .btn[disabled] {opacity:.42;cursor:not-allowed;}
   .app-dialog-choices {display:flex;flex-direction:column;gap:8px;margin:4px 0 14px;max-height:46vh;overflow-y:auto;}
   .app-dialog-choices button {width:100%;text-align:left;border:1px solid rgba(232,224,216,.95);border-radius:12px;background:#fbfaf7;color:#3f4b3b;font-size:15px;font-weight:600;padding:13px 16px;min-height:46px;cursor:pointer;}
@@ -5432,6 +5436,10 @@
     color: var(--deep-green);
   }
 
+  .handbook-tab-badge[hidden] {
+    display: none;
+  }
+
   .handbook-tab-btn.active .handbook-tab-badge {
     background: rgba(255, 255, 255, 0.22);
     color: #fff;
@@ -5524,7 +5532,7 @@
   .journal-mini-actions {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: 6px;
     flex: 0 0 auto;
   }
 
@@ -5535,10 +5543,10 @@
     font: inherit;
     font-size: 12px;
     font-weight: 800;
-    padding: 5px 10px;
+    padding: 6px 12px;
     border-radius: 999px;
     cursor: pointer;
-    min-height: 30px;
+    min-height: 36px;
   }
 
   .journal-mini-btn.is-danger {

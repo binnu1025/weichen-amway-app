@@ -64,20 +64,71 @@
     return el ? String(el.textContent || '').replace(/\s+/g, ' ').trim() : '';
   }
 
-  function fetchDoc(url) {
-    return fetch(url, { credentials: 'include' }).then(function (r) {
-      if (!r.ok) throw new Error('讀取安麗頁面失敗（HTTP ' + r.status + '）');
-      return r.text();
-    }, function (err) {
+  function delay(ms) {
+    return new Promise(function (resolve) { setTimeout(resolve, ms); });
+  }
+
+  async function fetchWithRetry(url, opts, retries) {
+    var maxRetries = typeof retries === 'number' ? retries : 2;
+    var backoffs = [500, 1200];
+    var lastErr = null;
+    for (var attempt = 0; attempt <= maxRetries; attempt += 1) {
+      var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      var timer = null;
+      var fetchOpts = Object.assign({}, opts || {});
+      if (controller) {
+        fetchOpts.signal = controller.signal;
+        timer = setTimeout(function () {
+          try { controller.abort(); } catch (e) {}
+        }, 25000);
+      }
+      try {
+        var res = await fetch(url, fetchOpts);
+        if (timer) clearTimeout(timer);
+        if ((res.status >= 500 || res.status === 429) && attempt < maxRetries) {
+          lastErr = new Error('HTTP ' + res.status);
+          await delay(backoffs[attempt] || 1200);
+          continue;
+        }
+        return res;
+      } catch (err) {
+        if (timer) clearTimeout(timer);
+        lastErr = (err && err.name === 'AbortError') ? new Error('連線逾時（25 秒）') : err;
+        if (attempt < maxRetries) {
+          await delay(backoffs[attempt] || 1200);
+          continue;
+        }
+        throw lastErr;
+      }
+    }
+    throw lastErr || new Error('連線失敗');
+  }
+
+  async function fetchHtml(url) {
+    var res;
+    try {
+      res = await fetchWithRetry(url, { credentials: 'include', redirect: 'follow' }, 2);
+    } catch (err) {
       var p = '';
       try { p = new URL(url).pathname; } catch (e) {}
       throw new Error('讀取安麗頁面連線失敗（' + p + '）：' + ((err && err.message) || String(err)));
-    }).then(function (html) {
-      if (html.indexOf('BCerr.aspx') !== -1 || html.indexOf('請從Am-Card開啟我的事業') !== -1) {
-        throw new Error('安麗登入已過期，請重新登入官網進入長客計畫後再試。');
-      }
-      return new DOMParser().parseFromString(html, 'text/html');
-    });
+    }
+    if (res.url && /BCerr\.aspx|login|signin/i.test(res.url)) {
+      throw new Error('安麗登入已過期，請重新登入官網進入長客計畫後再試。');
+    }
+    if (!res.ok) {
+      throw new Error('讀取安麗頁面失敗（HTTP ' + res.status + '）');
+    }
+    var html = await res.text();
+    if (html.indexOf('BCerr.aspx') !== -1 || html.indexOf('請從Am-Card開啟我的事業') !== -1) {
+      throw new Error('安麗登入已過期，請重新登入官網進入長客計畫後再試。');
+    }
+    return html;
+  }
+
+  async function fetchDoc(url) {
+    var html = await fetchHtml(url);
+    return new DOMParser().parseFromString(html, 'text/html');
   }
 
   function parseTreeDoc(doc, pageUrl) {
@@ -119,22 +170,30 @@
       }
       if (nameIdx < 0) continue;
 
+      var isSelf = (i === 2);
       var name = cellTexts[nameIdx];
-      var level = (nameIdx > 0 && /^\d+$/.test(cellTexts[nameIdx - 1]))
-        ? cellTexts[nameIdx - 1]
-        : (isRoot && i === 2 ? '1' : '');
+      var level = '';
+      if (nameIdx > 0 && /^\d+$/.test(cellTexts[nameIdx - 1])) {
+        level = cellTexts[nameIdx - 1];
+      } else if (/^\d+$/.test(cellTexts[0])) {
+        level = cellTexts[0];
+      } else if (isRoot && isSelf) {
+        level = '1';
+      }
       var sales = Number((cellTexts[nameIdx + 1] || '').replace(/[^0-9]/g, '')) || 0;
       var selfCnt = Number((cellTexts[nameIdx + 2] || '').replace(/[^0-9]/g, '')) || 0;
       var potCnt = Number((cellTexts[nameIdx + 3] || '').replace(/[^0-9]/g, '')) || 0;
       var detailUrl = detailA ? absUrl(detailA.getAttribute('href')) : '';
 
-      if (detailUrl && (sales > 0 || potCnt > 0)) {
+      if (detailUrl && (isSelf || sales > 0 || potCnt > 0)) {
         detailTargets.push({
           name: name,
           level: level || '1',
           sales: sales,
           selfCnt: selfCnt,
           potCnt: potCnt,
+          isSelf: isSelf,
+          isRoot: isRoot && isSelf,
           detailUrl: detailUrl,
           distHash: paramOf(detailUrl, 'distNumber') || name
         });
@@ -143,12 +202,12 @@
     return { foldLinks: foldLinks, detailTargets: detailTargets };
   }
 
-  function parseExistingDoc(doc, sponsorName) {
+  function parseExistingDoc(doc, sponsorName, isRoot) {
     var out = [];
     var cards = Array.prototype.slice.call(doc.querySelectorAll('div.item-section[data-detail]'));
     cards.forEach(function (card) {
       var buyerName = txt(card.querySelector('.block--name strong')) || txt(card.querySelector('.block--name'));
-      if (!buyerName || buyerName === sponsorName) return;
+      if (!buyerName || (!isRoot && buyerName === sponsorName)) return;
       var products = Array.prototype.slice.call(card.querySelectorAll('.product__group'));
       products.forEach(function (pg) {
         var prodName = txt(pg.querySelector('h3'));
@@ -182,22 +241,52 @@
 
   function parsePotentialDoc(doc, sponsorName, level) {
     var out = [];
+    var TAG_RE = /(?:十二個月買五次以上|十二個月買六個以上|三個月買兩次以上)/g;
+    var HEADING_SEL = 'h3, h4, .product__name, .product__title';
     var cards = Array.prototype.slice.call(doc.querySelectorAll('div.item-section[data-detail]'));
     cards.forEach(function (card) {
       var personName = txt(card.querySelector('.block--name strong')) || txt(card.querySelector('.block--name'));
       if (!personName) return;
       var phone = txt(card.querySelector('.block--phone')).replace(/[^0-9+]/g, '');
       var amwayId = txt(card.querySelector('.block--label .h3'));
-      var blocks = Array.prototype.slice.call(card.querySelectorAll('h3, h4, .product__name, .product__title'));
+      var blocks = Array.prototype.slice.call(card.querySelectorAll(HEADING_SEL));
+      var validHeadings = blocks.filter(function (el) {
+        var t = txt(el);
+        return !!(t && t !== personName && t !== amwayId);
+      });
       var seenProd = {};
-      blocks.forEach(function (heading) {
+
+      function countValidHeadings(el) {
+        if (!el) return 0;
+        var count = 0;
+        for (var k = 0; k < validHeadings.length; k += 1) {
+          if (el.contains(validHeadings[k])) count += 1;
+        }
+        return count;
+      }
+
+      validHeadings.forEach(function (heading) {
         var prod = txt(heading);
-        if (!prod || prod === personName || prod === amwayId || seenProd[prod]) return;
-        var container = heading.parentElement || card;
-        var rawText = txt(container);
-        var tagMatches = rawText.match(/(?:十二個月買五次以上|十二個月買六個以上|三個月買兩次以上)/g) || [];
-        if (!tagMatches.length && container.parentElement) {
-          tagMatches = txt(container.parentElement).match(/(?:十二個月買五次以上|十二個月買六個以上|三個月買兩次以上)/g) || [];
+        if (!prod || seenProd[prod]) return;
+        var tagMatches = [];
+        var container = heading.parentElement;
+        if (container && container !== card && countValidHeadings(container) === 1) {
+          tagMatches = txt(container).match(TAG_RE) || [];
+          if (!tagMatches.length) {
+            var parent = container.parentElement;
+            if (parent && parent !== card && card.contains(parent) && countValidHeadings(parent) === 1) {
+              tagMatches = txt(parent).match(TAG_RE) || [];
+            }
+          }
+        } else {
+          var sibTexts = [];
+          var sib = heading.nextElementSibling;
+          while (sib) {
+            if (countValidHeadings(sib) > 0) break;
+            sibTexts.push(txt(sib));
+            sib = sib.nextElementSibling;
+          }
+          tagMatches = sibTexts.join(' ').match(TAG_RE) || [];
         }
         if (!tagMatches.length) return;
         var uniqTags = [];
@@ -215,6 +304,85 @@
       });
     });
     return out;
+  }
+
+  async function fetchAndParsePotential(url, sponsorName, level) {
+    var html = await fetchHtml(url);
+    var fallbackDoc = new DOMParser().parseFromString(html, 'text/html');
+    if (html.indexOf('看更多') === -1) {
+      return parsePotentialDoc(fallbackDoc, sponsorName, level);
+    }
+
+    var iframe = null;
+    try {
+      iframe = document.createElement('iframe');
+      iframe.setAttribute('aria-hidden', 'true');
+      iframe.style.cssText = 'position:fixed;left:-9999px;top:-9999px;width:1024px;height:768px;opacity:0;pointer-events:none;border:0;';
+
+      await new Promise(function (resolve, reject) {
+        var settled = false;
+        var timer = setTimeout(function () {
+          if (settled) return;
+          settled = true;
+          reject(new Error('iframe timeout'));
+        }, 10000);
+        iframe.onload = function () {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve();
+        };
+        iframe.onerror = function () {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          reject(new Error('iframe load error'));
+        };
+        iframe.src = url;
+        document.body.appendChild(iframe);
+      });
+
+      var idoc = iframe.contentDocument;
+      var iwin = iframe.contentWindow;
+      if (!idoc || !idoc.body) throw new Error('iframe document unavailable');
+      var iframeHref = '';
+      try { iframeHref = (iwin && iwin.location && iwin.location.href) || ''; } catch (e) {}
+      if (/BCerr\.aspx|login|signin/i.test(iframeHref)) {
+        throw new Error('安麗登入已過期，請重新登入官網進入長客計畫後再試。');
+      }
+
+      await delay(50);
+      for (var round = 0; round < 3; round += 1) {
+        var candidates = Array.prototype.slice.call(idoc.querySelectorAll('a, button, span, div'));
+        var clicked = 0;
+        candidates.forEach(function (el) {
+          var tag = (el.tagName || '').toUpperCase();
+          if (el.children && el.children.length > 0 && tag !== 'A' && tag !== 'BUTTON') return;
+          var t = txt(el);
+          if (!/^看更多[\s+＋▾▼>＞….]*$/.test(t)) return;
+          var pe = el.parentElement;
+          if (pe && /^(A|BUTTON)$/i.test(pe.tagName || '') && /^看更多[\s+＋▾▼>＞….]*$/.test(txt(pe))) return;
+          var cs = iwin && iwin.getComputedStyle ? iwin.getComputedStyle(el) : null;
+          if (cs && (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0')) return;
+          if (el.offsetParent === null && (!cs || cs.position !== 'fixed')) return;
+          try {
+            el.click();
+            clicked += 1;
+          } catch (e) {}
+        });
+        if (!clicked) break;
+        await delay(300);
+      }
+
+      return parsePotentialDoc(idoc, sponsorName, level);
+    } catch (e) {
+      if (e && e.message && e.message.indexOf('安麗登入已過期') !== -1) throw e;
+      return parsePotentialDoc(fallbackDoc, sponsorName, level);
+    } finally {
+      if (iframe && iframe.parentNode) {
+        iframe.parentNode.removeChild(iframe);
+      }
+    }
   }
 
   async function run() {
@@ -259,7 +427,14 @@
         var doc = url === window.location.href ? document : await fetchDoc(url);
         var parsed = parseTreeDoc(doc, url);
         parsed.detailTargets.forEach(function (t) {
-          if (!targetMap[t.distHash] || t.sales > targetMap[t.distHash].sales || t.potCnt > targetMap[t.distHash].potCnt) {
+          var prev = targetMap[t.distHash];
+          if (!prev) {
+            targetMap[t.distHash] = t;
+          } else if (t.isSelf) {
+            if (!prev.isSelf || t.isRoot) {
+              targetMap[t.distHash] = t;
+            }
+          } else if (!prev.isSelf && (t.sales > prev.sales || t.potCnt > prev.potCnt)) {
             targetMap[t.distHash] = t;
           }
         });
@@ -271,7 +446,7 @@
       }
 
       var targets = Object.keys(targetMap).map(function (k) { return targetMap[k]; });
-      var orderTargets = targets.filter(function (t) { return t.sales > 0; });
+      var orderTargets = targets.filter(function (t) { return t.sales > 0 || (t.isRoot && t.selfCnt > 0); });
       var potTargets = targets.filter(function (t) { return t.potCnt > 0; });
 
       var allOrders = [];
@@ -279,7 +454,7 @@
         var ot = orderTargets[i];
         setMsg('步驟 2/3：讀取現有訂單 (' + (i + 1) + '/' + orderTargets.length + ') ' + ot.name + '...');
         var exDoc = await fetchDoc(ot.detailUrl);
-        allOrders = allOrders.concat(parseExistingDoc(exDoc, ot.name));
+        allOrders = allOrders.concat(parseExistingDoc(exDoc, ot.name, !!ot.isRoot));
       }
 
       var allPotentials = [];
@@ -287,8 +462,8 @@
         var pt = potTargets[j];
         setMsg('步驟 2/3：讀取潛力名單 (' + (j + 1) + '/' + potTargets.length + ') ' + pt.name + '...');
         var potUrl = pt.detailUrl.replace(/-existing\.aspx/i, '-potential.aspx');
-        var potDoc = await fetchDoc(potUrl);
-        allPotentials = allPotentials.concat(parsePotentialDoc(potDoc, pt.name, pt.level));
+        var potRows = await fetchAndParsePotential(potUrl, pt.name, pt.level);
+        allPotentials = allPotentials.concat(potRows);
       }
 
       if (!allOrders.length && !allPotentials.length) {
@@ -298,19 +473,32 @@
       setMsg('步驟 3/3：正在寫回 Google 試算表（訂單 ' + allOrders.length + ' 筆、潛力 ' + allPotentials.length + ' 筆）...');
       var res;
       try {
-        res = await fetch(API_URL, {
+        res = await fetchWithRetry(API_URL, {
           method: 'POST',
+          mode: 'cors',
+          credentials: 'omit',
+          redirect: 'follow',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
           body: JSON.stringify({
             method: 'syncLongCustomerFromBookmarkForWeb',
             args: [{ orders: allOrders, potentials: allPotentials }],
             sessionToken: token
           })
-        });
+        }, 2);
       } catch (err) {
         throw new Error('上傳 Google 試算表連線失敗（訂單 ' + allOrders.length + ' 筆、潛力 ' + allPotentials.length + ' 筆）：' + ((err && err.message) || String(err)));
       }
-      var json = await res.json();
+      if (!res.ok) {
+        throw new Error('寫入試算表失敗（HTTP ' + res.status + '）');
+      }
+      var resText = await res.text();
+      var json;
+      try {
+        json = JSON.parse(resText);
+      } catch (parseErr) {
+        var snippet = String(resText || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+        throw new Error('試算表 API 回傳非 JSON 格式（HTTP ' + res.status + '）：' + (snippet || '空白回應'));
+      }
       if (!json || !json.ok) {
         if (json && (json.code === 'UNAUTHORIZED' || json.code === 'FORBIDDEN')) {
           try { localStorage.removeItem(TOKEN_KEY); } catch (e) {}

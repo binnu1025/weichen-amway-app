@@ -1,4 +1,4 @@
-var APP_VERSION = '1.64';
+var APP_VERSION = '1.65';
 
   // 組織圖縮放範圍：下限要夠小，手機才塞得下整棵樹。
   // 展開／收合造成重建時，用它把捲動位置原封不動放回去。
@@ -1604,8 +1604,19 @@ var APP_VERSION = '1.64';
 
         // 待辦少一件、已完成多一件，兩塊都要跟著動。
         var doneSlot = document.getElementById('doneBoardSlot');
-        if (doneSlot) doneSlot.innerHTML = renderDoneBoard();
-        refreshHandbookTodoCount();
+        if (doneSlot) {
+          var prevDoneDetails = doneSlot.querySelector('details.done-board-section');
+          var wasDoneOpen = !!(prevDoneDetails && prevDoneDetails.open);
+          doneSlot.innerHTML = renderDoneBoard();
+          if (wasDoneOpen) {
+            var nextDoneDetails = doneSlot.querySelector('details.done-board-section');
+            if (nextDoneDetails) nextDoneDetails.open = true;
+          }
+        }
+
+        // 手帳「全部紀錄」分頁開著時，也要同步更新卡片上的標記狀態。
+        var timelineBox = document.getElementById('handbookTimelineBox');
+        if (timelineBox) timelineBox.innerHTML = renderHandbookTimelineList();
 
         // 人在某個人的手帳頁按的話，那一則也要跟著更新。
         if (document.getElementById('followupBox') && state.currentPersonDetailId) {
@@ -8451,7 +8462,7 @@ var APP_VERSION = '1.64';
   }
 
   function copyLongSyncBookmarklet() {
-    var code = "javascript:(function(){var s=document.createElement('script');s.src='https://binnu1025.github.io/weichen-amway-app/sync-long.js?t='+Date.now();document.body.appendChild(s);})();";
+    var code = "javascript:(function(){var s=document.createElement('script');s.onerror=function(){alert('同步腳本載入失敗，請檢查網路');};s.src='https://binnu1025.github.io/weichen-amway-app/sync-long.js?t='+Date.now();document.body.appendChild(s);})();";
     copyTextToClipboard(code, '已複製書籤網址！請在 Chrome 新增書籤，把網址貼上並命名「同步長客」。');
   }
 
@@ -11129,11 +11140,17 @@ var APP_VERSION = '1.64';
       reminderBusy=false;reminderCard=result.card;reminderEditing=false;reminderHasDraft=false;
       if(reminderSavedDates.indexOf(date)===-1)reminderSavedDates.push(date);
       if(reminderMonthCache[date.slice(0,7)])reminderMonthCache[date.slice(0,7)].cards[date]=JSON.parse(JSON.stringify(result.card));
+      var ymParts=date.slice(0,7).split('-');
+      var nextMonthDate=new Date(Number(ymParts[0]),Number(ymParts[1]),1);
+      var nextMonth=nextMonthDate.getFullYear()+'-'+String(nextMonthDate.getMonth()+1).padStart(2,'0');
+      if(reminderMonthCache[nextMonth]&&(!reminderMonthCache[nextMonth].priorCard||reminderMonthCache[nextMonth].priorCard.date<=date)){
+        reminderMonthCache[nextMonth].priorCard=JSON.parse(JSON.stringify(result.card));
+      }
       try{localStorage.removeItem(reminderKey(date));}catch(e){}
       if(document.querySelector('.reminder-shell'))drawReminderCard();
       var sync = result && result.calendarSync;
       if (sync && sync.warnings && sync.warnings.length) {
-        showToast('叮嚀卡已儲存（部分日曆同步異常）');
+        showAlert('叮嚀卡已儲存，但部分日曆同步異常：\n' + sync.warnings.join('\n'));
       } else if (sync && (sync.created || sync.updated || sync.deleted)) {
         showToast('叮嚀卡已儲存並同步 Google 日曆');
       } else {
