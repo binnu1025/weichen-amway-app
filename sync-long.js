@@ -49,7 +49,11 @@
   }
 
   function absUrl(href) {
-    return new URL(href, window.location.href).href;
+    var u = new URL(href, window.location.href);
+    if (/amway\.com\.tw$/i.test(u.hostname)) {
+      return window.location.origin + u.pathname + u.search;
+    }
+    return u.href;
   }
 
   function paramOf(url, key) {
@@ -64,6 +68,10 @@
     return fetch(url, { credentials: 'include' }).then(function (r) {
       if (!r.ok) throw new Error('讀取安麗頁面失敗（HTTP ' + r.status + '）');
       return r.text();
+    }, function (err) {
+      var p = '';
+      try { p = new URL(url).pathname; } catch (e) {}
+      throw new Error('讀取安麗頁面連線失敗（' + p + '）：' + ((err && err.message) || String(err)));
     }).then(function (html) {
       if (html.indexOf('BCerr.aspx') !== -1 || html.indexOf('請從Am-Card開啟我的事業') !== -1) {
         throw new Error('安麗登入已過期，請重新登入官網進入長客計畫後再試。');
@@ -288,15 +296,20 @@
       }
 
       setMsg('步驟 3/3：正在寫回 Google 試算表（訂單 ' + allOrders.length + ' 筆、潛力 ' + allPotentials.length + ' 筆）...');
-      var res = await fetch(API_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({
-          method: 'syncLongCustomerFromBookmarkForWeb',
-          args: [{ orders: allOrders, potentials: allPotentials }],
-          sessionToken: token
-        })
-      });
+      var res;
+      try {
+        res = await fetch(API_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            method: 'syncLongCustomerFromBookmarkForWeb',
+            args: [{ orders: allOrders, potentials: allPotentials }],
+            sessionToken: token
+          })
+        });
+      } catch (err) {
+        throw new Error('上傳 Google 試算表連線失敗（訂單 ' + allOrders.length + ' 筆、潛力 ' + allPotentials.length + ' 筆）：' + ((err && err.message) || String(err)));
+      }
       var json = await res.json();
       if (!json || !json.ok) {
         if (json && (json.code === 'UNAUTHORIZED' || json.code === 'FORBIDDEN')) {
