@@ -255,7 +255,13 @@
     display: flex;
     gap: 9px;
     overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
     padding: 14px 2px 4px;
+  }
+
+  .chips::-webkit-scrollbar {
+    display: none;
   }
 
   .chip {
@@ -5561,72 +5567,80 @@
     border: 1px solid #D8D1C6;
   }
 
-  .abc-filter-bar {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin: 0 0 12px;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
+  .abc-segmented {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 4px;
+    margin: 12px 0 14px;
+    padding: 4px;
+    border-radius: 14px;
+    background: #EAE4DB;
   }
 
-  .abc-filter-bar::-webkit-scrollbar {
-    display: none;
-  }
-
-  .abc-filter-label {
-    flex: 0 0 auto;
-    font-size: 12px;
+  .abc-seg-btn {
+    border: 0;
+    background: transparent;
+    color: #6E675E;
+    font: inherit;
+    font-size: 13px;
     font-weight: 800;
-    color: var(--muted);
-    white-space: nowrap;
-  }
-
-  .abc-filter-pills {
+    padding: 7px 4px;
+    border-radius: 10px;
+    cursor: pointer;
+    min-height: 36px;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    flex-wrap: nowrap;
-  }
-
-  .abc-chip {
-    border: 1px solid #E2DBD0;
-    background: #FAF8F4;
-    color: #5E574E;
-    font: inherit;
-    font-size: 12.5px;
-    font-weight: 800;
-    padding: 5px 11px;
-    border-radius: 999px;
-    cursor: pointer;
+    justify-content: center;
+    gap: 4px;
     white-space: nowrap;
-    min-height: 32px;
-    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
   }
 
-  .abc-chip.active {
-    background: var(--deep-green);
-    border-color: var(--deep-green);
-    color: #fff;
+  .abc-seg-btn.active {
+    background: #FFFFFF;
+    color: var(--deep-green);
+    box-shadow: 0 2px 6px rgba(56, 63, 55, 0.10);
   }
 
-  .abc-chip.is-a.active {
-    background: #B9832B;
-    border-color: #B9832B;
-    color: #fff;
+  .abc-seg-btn.is-a.active {
+    background: #FFF9EE;
+    color: #8A5A12;
   }
 
-  .abc-chip.is-b.active {
-    background: #526550;
-    border-color: #526550;
-    color: #fff;
+  .abc-seg-btn.is-b.active {
+    background: #F4F9F4;
+    color: #355635;
   }
 
-  .abc-chip.is-c.active {
-    background: #7A7268;
-    border-color: #7A7268;
-    color: #fff;
+  .abc-seg-btn.is-c.active {
+    background: #FFFFFF;
+    color: #5C554C;
+  }
+
+  .abc-seg-count {
+    font-style: normal;
+    font-size: 11px;
+    font-weight: 900;
+    padding: 1px 5px;
+    border-radius: 999px;
+    background: rgba(82, 101, 80, 0.10);
+    color: inherit;
+    line-height: 1.3;
+  }
+
+  .abc-seg-btn.is-a .abc-seg-count {
+    background: rgba(185, 131, 43, 0.16);
+    color: #8A5A12;
+  }
+
+  .abc-seg-btn.is-b .abc-seg-count {
+    background: rgba(82, 101, 80, 0.14);
+    color: #355635;
+  }
+
+  .abc-seg-btn.is-c .abc-seg-count {
+    background: rgba(122, 114, 104, 0.15);
+    color: #5C554C;
   }
 
   .abc-radio-group {

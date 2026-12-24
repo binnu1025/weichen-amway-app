@@ -1,4 +1,4 @@
-var APP_VERSION = '1.62';
+var APP_VERSION = '1.63';
 
   // 組織圖縮放範圍：下限要夠小，手機才塞得下整棵樹。
   // 展開／收合造成重建時，用它把捲動位置原封不動放回去。
@@ -2213,21 +2213,19 @@ var APP_VERSION = '1.62';
     });
     var active = state.abcFilter || '全部';
     var items = [
-      { key: '全部', label: '全部', cls: '' },
-      { key: 'A', label: 'A 級' + (counts.A ? ' ' + counts.A : ''), cls: ' is-a' },
-      { key: 'B', label: 'B 級' + (counts.B ? ' ' + counts.B : ''), cls: ' is-b' },
-      { key: 'C', label: 'C 級' + (counts.C ? ' ' + counts.C : ''), cls: ' is-c' },
-      { key: '未分級', label: '未分級', cls: '' }
+      { key: '全部', label: '不限', count: 0, cls: '' },
+      { key: 'A', label: 'A', count: counts.A, cls: ' is-a' },
+      { key: 'B', label: 'B', count: counts.B, cls: ' is-b' },
+      { key: 'C', label: 'C', count: counts.C, cls: ' is-c' },
+      { key: '未分級', label: '未分級', count: 0, cls: '' }
     ];
-    return '<div id="abcFilterBar" class="abc-filter-bar">' +
-      '<span class="abc-filter-label">名單等級</span>' +
-      '<div class="abc-filter-pills">' +
-        items.map(function(item) {
-          return '<button type="button" class="abc-chip' + item.cls + (active === item.key ? ' active' : '') + '" onclick="setAbcFilter(\'' + escapeJs(item.key) + '\')">' +
-            escapeHtml(item.label) +
-          '</button>';
-        }).join('') +
-      '</div>' +
+    return '<div id="abcFilterBar" class="abc-segmented" role="tablist" aria-label="名單等級篩選">' +
+      items.map(function(item) {
+        return '<button type="button" class="abc-seg-btn' + item.cls + (active === item.key ? ' active' : '') + '" onclick="setAbcFilter(\'' + escapeJs(item.key) + '\')">' +
+          '<span>' + escapeHtml(item.label) + '</span>' +
+          (item.count ? '<em class="abc-seg-count">' + item.count + '</em>' : '') +
+        '</button>';
+      }).join('') +
     '</div>';
   }
 
