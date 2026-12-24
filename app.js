@@ -1,4 +1,4 @@
-var APP_VERSION = '1.66';
+var APP_VERSION = '1.67';
 
   // 組織圖縮放範圍：下限要夠小，手機才塞得下整棵樹。
   // 展開／收合造成重建時，用它把捲動位置原封不動放回去。
@@ -5976,8 +5976,6 @@ var APP_VERSION = '1.66';
           '</div>' +
           '<button type="button" class="btn primary handbook-add-btn" onclick="openHandbookPersonPicker()">＋ 新增</button>' +
         '</section>' +
-
-        renderVoiceCaptureCard() +
 
         '<div id="handbookSectionBody">' +
           renderHandbookSectionBody() +
